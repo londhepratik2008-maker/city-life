@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LEONIDA — Playable Map (GTA 1 Style)</title>
+<style>
+  *{margin:0;box-sizing:border-box}
+  html,body{height:100%;overflow:hidden;background:#06222e;font-family:system-ui,Segoe UI,sans-serif;color:#eaf6ff}
+  #c{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .panel{position:absolute;background:rgba(6,22,34,.78);border:1px solid rgba(140,220,255,.35);border-radius:10px;padding:10px 12px;backdrop-filter:blur(4px)}
+  #hud{top:12px;left:12px;min-width:230px}
+  #hud h1{font-size:20px;letter-spacing:2px;color:#ffd76a}
+  #hud .sub{font-size:11px;opacity:.8;margin-bottom:6px}
+  #hud div.row{font-size:13px;line-height:1.5}
+  #speed{font-size:26px;font-weight:700;color:#7ef0c1}
+  #teleports{left:12px;bottom:12px;max-width:340px}
+  #teleports .t{font-size:11px;letter-spacing:1px;opacity:.75;margin-bottom:6px}
+  #teleports button{background:#0e3a52;color:#dff4ff;border:1px solid #2b7ea8;border-radius:6px;padding:5px 8px;margin:2px;font-size:12px;cursor:pointer}
+  #teleports button:hover{background:#16618a}
+  #minimapWrap{top:12px;right:12px;text-align:center}
+  #minimapWrap .t{font-size:11px;letter-spacing:1px;opacity:.8;margin-bottom:4px}
+  #minimap{cursor:pointer;border:1px solid rgba(140,220,255,.4);border-radius:4px;background:#000}
+  #keys{right:12px;bottom:12px;font-size:12px;line-height:1.6}
+  .key{background:#123a52;border:1px solid #2b7ea8;border-bottom-width:2px;border-radius:4px;padding:0 5px;font-weight:700}
+  #err{position:absolute;inset:auto 12px 120px 12px;display:none;background:#5a1414;color:#fff;padding:12px;border-radius:8px}
+</style></head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="panel" id="hud">
+  <h1>🏝️ LEONIDA</h1>
+  <div class="sub">300×400 tiles · 128px tiles · GTA 1 style</div>
+  <div class="row">📍 <b id="loc">—</b> <span id="coords"></span></div>
+  <div class="row">Surface: <b id="surf">—</b></div>
+  <div class="row"><span id="speed">0</span> km/h <span id="nitro" style="color:#8ab8ff"></span></div>
+  <div class="row" id="stats" style="font-size:11px;opacity:.75"></div>
+</div>
+
+<div class="panel" id="teleports">
+  <div class="t">TELEPORT (keys 1–8)</div>
+  <div id="tpBtns"></div>
+</div>
+
+<div class="panel" id="minimapWrap">
+  <div class="t">MAP — click to travel</div>
+  <canvas id="minimap" width="150" height="200"></canvas>
+</div>
+
+<div class="panel" id="keys">
+  <span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> / ↑←↓→ drive ·
+  <span class="key">Shift</span> nitro · <span class="key">Space</span> handbrake<br>
+  <span class="key">R</span> reset · mouse wheel / <span class="key">+</span><span class="key">−</span> zoom · <span class="key">1</span>–<span class="key">8</span> teleport
+</div>
+<div id="err"></div>
+
+<script src="leonida_map.js"></script>
+<script>
+(function(){
+'use strict';
+const errBox=document.getElementById('err');
+if(!window.LEONIDA_MAP){
+  errBox.style.display='block';
+  errBox.textContent='leonida_map.js not found — run: node tools/generate-leonida.mjs';
+  return;
+}
+const MAP=window.LEONIDA_MAP, W=MAP.meta.width, H=MAP.meta.height, TILE=MAP.meta.tileSize;
+const G=MAP.groundGrid;
+const NAMES=MAP.meta.tileLegend;
+const SURFACE={ // id: [label, topSpeedFactor, grip]
+  0:['Water (Deep) — impassable',0,0],1:['Water (Shallow) — impassable',0,0],
+  2:['Sand Beach −20%',0.8,0.6],3:['Grass',0.85,0.7],4:['Mud Swamp −35%',0.65,0.45],
+  5:['Dirt Road',0.9,0.8],6:['Sidewalk',0.7,0.8],7:['Road Asphalt',1,1],
+  8:['Bridge Deck',1,1],9:['Concrete Lot',1,0.95]};
+const tileAt=(x,y)=>(x<0||y<0||x>=W||y>=H)?0:G[y][x];
+const hash=(x,y)=>{let h=(x*374761393+y*668265263)^0x5bf03635;h=(h^(h>>13))*1274126177;return((h^(h>>16))>>>0)/4294967295;};
+
+// ---- minimap base (1px per tile) ----------------------------------------
+const mmBase=document.createElement('canvas'); mmBase.width=W; mmBase.height=H;
+{
+  const g=mmBase.getContext('2d'), colors=['#0b4a73','#2d86b8','#e8d28a','#3d9455','#5a6e3e','#9a7a52','#cfd4d8','#3a3f47','#7d8a96','#b9bec4'];
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){ g.fillStyle=colors[G[y][x]]; g.fillRect(x,y,1,1); }
+}
+const mm=document.getElementById('minimap'), mmg=mm.getContext('2d');
+
+// ---- player --------------------------------------------------------------
+const car={x:0,y:0,vx:0,vy:0,angle:Math.PI/2,nitro:1}; // angle 0=north, clockwise +
+const SPAWNS=[
+  ['Downtown Vice',235,240,Math.PI],
+  ['Vice Beach / Ocean Dr',283,280,0],
+  ['Intl Airport',208,277,Math.PI/2],
+  ['Starfish Island',264,272,Math.PI/2],
+  ['Port Gellhorn',44,185,Math.PI/2],
+  ['Lake Leonida (south shore)',165,201,Math.PI],
+  ['Key West',96,377,Math.PI/2],
+  ['Mount Kalaga',120,40,0],
+];
+function teleport(i){
+  const s=SPAWNS[i]; if(!s)return;
+  car.x=(s[1]+0.5)*TILE; car.y=(s[2]+0.5)*TILE; car.vx=car.vy=0; car.angle=s[3];
+  document.getElementById('loc').textContent=s[0];
+}
+const tpBtns=document.getElementById('tpBtns');
+SPAWNS.forEach((s,i)=>{ const b=document.createElement('button'); b.textContent=(i+1)+'. '+s[0];
+  b.onclick=()=>teleport(i); tpBtns.appendChild(b); });
+teleport(0);
+
+// ---- ambient traffic on real road loops ---------------------------------
+const LOOPS=[
+  {pts:[[235,115],[235,205],[75,205],[75,115]],ping:false},
+  {pts:[[235,205],[280,205],[278,272],[235,272]],ping:false},
+  {pts:[[235,305],[235,330],[190,330],[190,346],[148,346],[148,362],[96,362],[96,377]],ping:true},
+];
+for(const L of LOOPS){ // segment lengths (tile units), closed unless ping-pong
+  L.segLen=[]; L.total=0;
+  const n=L.ping?L.pts.length-1:L.pts.length;
+  for(let i=0;i<n;i++){ const a=L.pts[i],b=L.pts[(i+1)%L.pts.length];
+    const len=Math.hypot(b[0]-a[0],b[1]-a[1]); L.segLen.push(len); L.total+=len; }
+}
+const traffic=[];
+for(let i=0;i<12;i++){
+  const loop=LOOPS[i%LOOPS.length];
+  traffic.push({loop,s:hash(i,7)*loop.total,dir:1,speed:(230+hash(i,3)*90)/TILE,
+    color:['#e8e8e8','#c0392b','#2980b9','#f1c40f','#27ae60','#8e44ad'][i%6],x:0,y:0,angle:0});
+}
+function trafficPos(c){
+  const L=c.loop;
+  c.s+=c.dir*c.speed*dtGlobal;
+  if(L.ping){ if(c.s>=L.total){c.s=L.total-(c.s-L.total);c.dir=-1;} if(c.s<=0){c.s=-c.s;c.dir=1;} }
+  else c.s=((c.s%L.total)+L.total)%L.total;
+  let d=c.s;
+  for(let i=0;i<L.segLen.length;i++){
+    const len=L.segLen[i], a=L.pts[i], b=L.pts[(i+1)%L.pts.length];
+    if(d<=len){ const t=len?d/len:0;
+      c.x=((a[0]+(b[0]-a[0])*t)+0.5)*TILE; c.y=((a[1]+(b[1]-a[1])*t)+0.5)*TILE;
+      const sgn=c.dir; c.angle=Math.atan2((b[0]-a[0])*sgn,-(b[1]-a[1])*sgn);
+      return; }
+    d-=len;
+  }
+}
+
+// ---- input ----------------------------------------------------------------
+const keys={};
+addEventListener('keydown',e=>{
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
+  keys[e.code]=true;
+  if(e.code.startsWith('Digit')){ const n=+e.code.slice(5); if(n>=1&&n<=8)teleport(n-1); }
+  if(e.code==='KeyR')teleport(SPAWNS.findIndex(s=>s[0]===document.getElementById('loc').textContent)>=0?SPAWNS.findIndex(s=>s[0]===document.getElementById('loc').textContent):0);
+  if(e.code==='Equal'||e.code==='NumpadAdd')zoomStep(1);
+  if(e.code==='Minus'||e.code==='NumpadSubtract')zoomStep(-1);
+});
+addEventListener('keyup',e=>keys[e.code]=false);
+
+// ---- zoom / canvas ---------------------------------------------------------
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+let zoomIdx=1; const ZOOMS=[0.3,0.5,0.75,1,1.4];
+function zoomStep(d){ zoomIdx=Math.max(0,Math.min(ZOOMS.length-1,zoomIdx+d)); }
+addEventListener('wheel',e=>{ zoomStep(e.deltaY<0?1:-1); },{passive:true});
+function resize(){ cv.width=innerWidth; cv.height=innerHeight; }
+addEventListener('resize',resize); resize();
+
+mm.addEventListener('click',e=>{
+  const r=mm.getBoundingClientRect();
+  const tx=Math.floor((e.clientX-r.left)/r.width*W), ty=Math.floor((e.clientY-r.top)/r.height*H);
+  const s=SPAWNS.reduce((best,sp,i)=>Math.hypot(sp[1]-tx,sp[2]-ty)<Math.hypot(SPAWNS[best][1]-tx,SPAWNS[best][2]-ty)?i:best,0);
+  // teleport to nearest spawn OR directly if that tile is drivable & building-free
+  const t=tileAt(tx,ty);
+  if(t>=2&&!buildingAt(tx,ty)){ car.x=(tx+.5)*TILE; car.y=(ty+.5)*TILE; car.vx=car.vy=0; }
+  else teleport(s);
+});
+function buildingAt(tx,ty){ return MAP.buildings.some(b=>tx>=b.x&&tx<b.x+b.w&&ty>=b.y&&ty<b.y+b.h); }
+
+// ---- collision ---------------------------------------------------------------
+function blockedPx(x,y){
+  // sample car footprint corners
+  for(const [dx,dy] of [[-20,-20],[20,-20],[-20,20],[20,20],[0,0]]){
+    const t=tileAt(Math.floor((x+dx)/TILE),Math.floor((y+dy)/TILE));
+    if(t===0||t===1)return true;
+  }
+  for(const b of MAP.buildings){
+    const bx=b.x*TILE,by=b.y*TILE,bw=b.w*TILE,bh=b.h*TILE;
+    if(x+24>bx&&x-24<bx+bw&&y+24>by&&y-24<by+bh)return true;
+  }
+  return false;
+}
+
+// ---- tile rendering (auto-tiler bitmask) ------------------------------------
+const BASE={0:'#0b4a73',1:'#2d86b8',2:'#e8d28a',3:'#3d9455',4:'#5a6e3e',5:'#9a7a52',6:'#cfd4d8',7:'#3a3f47',8:'#7d8a96',9:'#b9bec4'};
+function drawTile(x,y,sx,sy,size){
+  const t=G[y][x], v=hash(x,y);
+  ctx.fillStyle=BASE[t];
+  if(t===3&&v<0.3)ctx.fillStyle='#35854b'; else if(t===3&&v>0.85)ctx.fillStyle='#47a35f';
+  if(t===4&&v<0.35)ctx.fillStyle='#4d5f36'; else if(t===4&&v>0.8)ctx.fillStyle='#6e7d46';
+  if(t===0&&v<0.2)ctx.fillStyle='#0d5484';
+  ctx.fillRect(sx,sy,size,size);
+  const roadLike=u=>u===7||u===8;
+  if(t===2){ ctx.fillStyle='rgba(190,160,90,.5)'; for(let i=0;i<3;i++)ctx.fillRect(sx+hash(x*3+i,y)*size,sy+hash(x,y*3+i)*size,2,2); }
+  if(t===4){ ctx.strokeStyle='rgba(40,60,30,.55)'; ctx.beginPath(); ctx.moveTo(sx+size*0.2,sy+size*hash(x,y)*0.7); ctx.lineTo(sx+size*0.8,sy+size*hash(y,x)*0.7); ctx.stroke(); }
+  if(t===1){ // foam edge toward land
+    ctx.fillStyle='rgba(255,255,255,.35)';
+    if(tileAt(x,y-1)>=2)ctx.fillRect(sx,sy,size,size*0.08);
+    if(tileAt(x,y+1)>=2)ctx.fillRect(sx,sy+size*0.92,size,size*0.08);
+    if(tileAt(x-1,y)>=2)ctx.fillRect(sx,sy,size*0.08,size);
+    if(tileAt(x+1,y)>=2)ctx.fillRect(sx+size*0.92,sy,size*0.08,size);
+  }
+  if(t===7||t===8){
+    const N=roadLike(tileAt(x,y-1)),S=roadLike(tileAt(x,y+1)),E=roadLike(tileAt(x+1,y)),Wn=roadLike(tileAt(x-1,y));
+    const cx=sx+size/2, cy=sy+size/2;
+    if(t===8){ ctx.fillStyle='#93a5b5'; ctx.fillRect(sx,sy,size,size);
+      ctx.fillStyle='#5d7284';
+      if(!(N&&S))ctx.fillRect(sx,sy,size*0.1,size); if(!(E&&Wn))ctx.fillRect(sx+size*0.9,sy,size*0.1,size);
+    }
+    ctx.strokeStyle=t===8?'rgba(255,220,80,.85)':'rgba(255,235,150,.8)'; ctx.lineWidth=Math.max(1,size*0.045);
+    const inter=(N||S)&&(E||Wn);
+    ctx.beginPath();
+    if(!inter){
+      if(N||S){ ctx.moveTo(cx,sy); ctx.lineTo(cx,cy); ctx.moveTo(cx,cy); ctx.lineTo(cx,sy+size); }
+      if(E||Wn){ ctx.moveTo(sx,cy); ctx.lineTo(cx,cy); ctx.moveTo(cx,cy); ctx.lineTo(sx+size,cy); }
+    }
+    ctx.stroke();
+    // edge lines where road borders non-road
+    ctx.strokeStyle='rgba(255,255,255,.55)'; ctx.lineWidth=Math.max(1,size*0.03); ctx.beginPath();
+    if(!N){ctx.moveTo(sx,sy);ctx.lineTo(sx+size,sy);} if(!S){ctx.moveTo(sx,sy+size);ctx.lineTo(sx+size,sy+size);}
+    if(!Wn){ctx.moveTo(sx,sy);ctx.lineTo(sx,sy+size);} if(!E){ctx.moveTo(sx+size,sy);ctx.lineTo(sx+size,sy+size);}
+    ctx.stroke();
+  }
+  if(t===6){ ctx.strokeStyle='rgba(120,128,136,.6)'; ctx.lineWidth=1; ctx.strokeRect(sx+0.5,sy+0.5,size-1,size-1);
+    ctx.beginPath(); ctx.moveTo(sx+size/2,sy);ctx.lineTo(sx+size/2,sy+size);ctx.moveTo(sx,sy+size/2);ctx.lineTo(sx+size,sy+size/2);ctx.stroke(); }
+  if(t===9&&v<0.25){ ctx.strokeStyle='rgba(140,146,154,.7)'; ctx.strokeRect(sx+size*0.2,sy+size*0.2,size*0.6,size*0.6); }
+  if(t===5){ ctx.fillStyle='rgba(120,92,58,.5)'; ctx.fillRect(sx+size*0.3,sy+size*0.45,size*0.4,size*0.12); }
+}
+
+// ---- props -------------------------------------------------------------------
+function drawProp(p,sx,sy,size){
+  const cx=sx+size/2, cy=sy+size/2, u=size/128;
+  if(p.type==='tree'||p.type==='mangrove'){
+    ctx.fillStyle='#5a3d22'; ctx.fillRect(cx-2*u,cy,4*u,10*u);
+    ctx.fillStyle=p.type==='mangrove'?'#2e6b34':'#226b2e';
+    ctx.beginPath();ctx.arc(cx,cy-6*u,16*u,0,7);ctx.arc(cx-10*u,cy+2*u,10*u,0,7);ctx.arc(cx+10*u,cy+2*u,10*u,0,7);ctx.fill();
+    ctx.fillStyle='rgba(255,255,255,.18)';ctx.beginPath();ctx.arc(cx-5*u,cy-11*u,6*u,0,7);ctx.fill();
+  }else if(p.type==='palm'){
+    ctx.strokeStyle='#8a6a42';ctx.lineWidth=4*u;ctx.beginPath();ctx.moveTo(cx,cy+10*u);ctx.quadraticCurveTo(cx+4*u,cy-4*u,cx,cy-12*u);ctx.stroke();
+    ctx.strokeStyle='#2e8b47';ctx.lineWidth=3*u;for(let a=0;a<6;a++){const t=a/6*Math.PI*2;ctx.beginPath();ctx.moveTo(cx,cy-12*u);ctx.quadraticCurveTo(cx+Math.cos(t)*16*u,cy-12*u+Math.sin(t)*8*u,cx+Math.cos(t)*24*u,cy-6*u+Math.sin(t)*14*u);ctx.stroke();}
+  }else if(p.type==='streetlight'){
+    ctx.fillStyle='#222';ctx.fillRect(cx-1.5*u,cy-3*u,3*u,8*u);
+    ctx.fillStyle='#ffe9a0';ctx.beginPath();ctx.arc(cx,cy-4*u,3.5*u,0,7);ctx.fill();
+  }else if(p.type==='traffic_light'){
+    ctx.fillStyle='#1c1c1c';ctx.fillRect(cx-2*u,cy-12*u,4*u,14*u);
+    const cols=['#e74c3c','#f1c40f','#2ecc71'];cols.forEach((col,i)=>{ctx.fillStyle=i===1?col:'#555';ctx.beginPath();ctx.arc(cx,cy-(8-i*5)*u,1.8*u,0,7);ctx.fill();});
+  }else if(p.type==='beach_umbrella'){
+    ctx.fillStyle=pickColor(p);ctx.beginPath();ctx.moveTo(cx-14*u,cy);ctx.quadraticCurveTo(cx,cy-16*u,cx+14*u,cy);ctx.closePath();ctx.fill();
+    ctx.strokeStyle='#666';ctx.beginPath();ctx.moveTo(cx,cy-8*u);ctx.lineTo(cx,cy+6*u);ctx.stroke();
+  }else if(p.type==='lifeguard_tower'){
+    ctx.fillStyle='#f2f2f2';ctx.fillRect(cx-10*u,cy-14*u,20*u,12*u);
+    ctx.fillStyle='#e2574c';ctx.fillRect(cx-12*u,cy-18*u,24*u,5*u);
+    ctx.strokeStyle='#999';ctx.beginPath();ctx.moveTo(cx-8*u,cy-2*u);ctx.lineTo(cx-12*u,cy+12*u);ctx.moveTo(cx+8*u,cy-2*u);ctx.lineTo(cx+12*u,cy+12*u);ctx.stroke();
+  }else if(p.type==='container'){
+    ctx.save();ctx.translate(cx,cy);ctx.rotate((p.rot||0)*Math.PI/180);
+    ctx.fillStyle=p.color||'#888';ctx.fillRect(-size*0.9,-size*0.4,size*1.8,size*0.8);
+    ctx.strokeStyle='rgba(0,0,0,.35)';for(let i=-3;i<=3;i++){ctx.beginPath();ctx.moveTo(i*size*0.22,-size*0.38);ctx.lineTo(i*size*0.22,size*0.38);ctx.stroke();}
+    ctx.restore();
+  }else if(p.type==='crane'){
+    ctx.strokeStyle='#d8a020';ctx.lineWidth=5*u;ctx.beginPath();ctx.moveTo(cx,cy+16*u);ctx.lineTo(cx,cy-26*u);ctx.lineTo(cx+34*u,cy-26*u);ctx.stroke();
+    ctx.strokeStyle='#999';ctx.lineWidth=2*u;ctx.beginPath();ctx.moveTo(cx+30*u,cy-26*u);ctx.lineTo(cx+30*u,cy-6*u);ctx.stroke();
+    ctx.fillStyle='#c0392b';ctx.fillRect(cx+25*u,cy-8*u,10*u,8*u);
+  }else if(p.type==='control_tower'||p.type==='airplane'){
+    if(p.type==='control_tower'){ctx.fillStyle='#ddd';ctx.fillRect(cx-6*u,cy-size*0.3,12*u,size*0.5);ctx.fillStyle='#39c';ctx.fillRect(cx-14*u,cy-size*0.42,28*u,14*u);}
+    else{ctx.save();ctx.translate(cx,cy);ctx.rotate((p.rot||0)*Math.PI/180);ctx.fillStyle='#e8eef4';ctx.fillRect(-8*u,-size*0.7,16*u,size*1.4);ctx.fillRect(-size*0.55,-10*u,size*1.1,16*u);ctx.restore();}
+  }
+}
+function pickColor(p){ return ['#e8546a','#3ec6e8','#ffd76a','#7ee08a'][(p.x*7+p.y*13)%4]; }
+
+// ---- buildings (GTA1 pseudo-3D roof offset) ----------------------------------
+function drawBuilding(b,ox,oy,scale){
+  const fx=b.x*TILE, fy=b.y*TILE, fw=b.w*TILE, fh=b.h*TILE;
+  const rise=b.floors*30; // world px extrusion
+  const sx=fx*scale+ox, sy=fy*scale+oy, sw=fw*scale, sh=fh*scale, r=rise*scale;
+  // shadow
+  ctx.fillStyle='rgba(0,0,0,.28)';ctx.fillRect(sx+r*0.35,sy-r*0.35+sh*0.25,sw,sh);
+  // south + east walls
+  ctx.fillStyle=shade(b.color,-35);
+  ctx.beginPath();ctx.moveTo(sx,sy+sh);ctx.lineTo(sx+sw,sy+sh);ctx.lineTo(sx+sw,sy+sh-r);ctx.lineTo(sx,sy+sh-r);ctx.closePath();ctx.fill();
+  ctx.fillStyle=shade(b.color,-18);
+  ctx.beginPath();ctx.moveTo(sx+sw,sy);ctx.lineTo(sx+sw,sy+sh);ctx.lineTo(sx+sw,sy+sh-r);ctx.lineTo(sx+sw,sy-r);ctx.closePath();ctx.fill();
+  // windows on south wall
+  ctx.fillStyle='rgba(255,240,180,.75)';
+  if(b.floors>1){ const cols=Math.max(1,Math.floor(b.w*2)), rows=Math.min(6,b.floors);
+    for(let c=0;c<cols;c++)for(let rr=0;rr<rows;rr++)ctx.fillRect(sx+sw*(c+0.5)/cols-2,sy+sh-r+ (r*(rr+0.7)/(rows+0.4)),4,Math.max(2,r*0.12)); }
+  // roof
+  ctx.fillStyle=b.roofType==='glass'?'#5d8aa8':b.roofType==='art_deco_pastel'?'#f4e3ee':'#8b8f96';
+  if(b.roofType==='luxury_villa')ctx.fillStyle='#c9986a';
+  if(b.roofType==='airport_terminal')ctx.fillStyle='#d8dde2';
+  ctx.beginPath();ctx.rect(sx,sy-r,sw,sh);ctx.fill();
+  ctx.strokeStyle='rgba(0,0,0,.35)';ctx.strokeRect(sx,sy-r,sw,sh);
+  // roof detail
+  ctx.fillStyle='rgba(60,64,70,.8)';
+  if(b.hasHelipad){ ctx.fillStyle='#3a3f47';ctx.beginPath();ctx.arc(sx+sw/2,sy-r+sh/2,Math.min(sw,sh)*0.32,0,7);ctx.fill();
+    ctx.fillStyle='#ffd76a';ctx.font=`bold ${Math.max(8,sh*0.4)}px sans-serif`;ctx.textAlign='center';ctx.fillText('H',sx+sw/2,sy-r+sh/2+sh*0.14); }
+  else if(b.hasPool){ ctx.fillStyle='#37b6d8';ctx.fillRect(sx+sw*0.12,sy-r+sh*0.15,sw*0.4,sh*0.3); }
+  else { ctx.fillRect(sx+sw*0.15,sy-r+sh*0.2,sw*0.18,sh*0.16);ctx.fillRect(sx+sw*0.65,sy-r+sh*0.55,sw*0.2,sh*0.18); }
+  if(b.name){ ctx.fillStyle='rgba(255,255,255,.92)';ctx.font='bold 11px sans-serif';ctx.textAlign='center';
+    ctx.fillText(b.name,sx+sw/2,sy-r-4); }
+}
+function shade(hex,amt){
+  const n=parseInt(hex.slice(1),16);
+  let r=(n>>16)+amt,g=((n>>8)&255)+amt,b=(n&255)+amt;
+  r=Math.max(0,Math.min(255,r));g=Math.max(0,Math.min(255,g));b=Math.max(0,Math.min(255,b));
+  return `rgb(${r},${g},${b})`;
+}
+
+// ---- cars ---------------------------------------------------------------------
+function drawCar(x,y,angle,color,scale,isPlayer){
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+  const w=30*scale,h=58*scale;
+  ctx.fillStyle='rgba(0,0,0,.3)';ctx.fillRect(-w/2+3,-h/2+4,w,h);
+  ctx.fillStyle=color;
+  ctx.beginPath();ctx.roundRect(-w/2,-h/2,w,h,w*0.3);ctx.fill();
+  ctx.fillStyle='#16232e';ctx.fillRect(-w*0.38,-h*0.22,w*0.76,h*0.2); // windshield
+  ctx.fillRect(-w*0.38,h*0.08,w*0.76,h*0.16); // rear window
+  if(isPlayer){ctx.fillStyle='#ffd76a';ctx.fillRect(-w*0.3,-h/2,w*0.18,h*0.08);ctx.fillRect(w*0.12,-h/2,w*0.18,h*0.08);}
+  ctx.restore();
+}
+
+// ---- district lookup ------------------------------------------------------------
+function districtName(x,y){
+  for(const d of MAP.meta.districts){const[a,b,c,e]=d.box;if(x>=a&&x<=c&&y>=b&&y<=e)return d.name;}
+  return 'Leonida Heartland';
+}
+
+// ---- main loop --------------------------------------------------------------------
+let last=performance.now(), fpsN=0, fpsT=performance.now(), fps=60, dtGlobal=0.016;
+function frame(now){
+  requestAnimationFrame(frame);
+  let dt=Math.min(0.05,(now-last)/1000); last=now; dtGlobal=dt;
+  fpsN++; if(now-fpsT>500){fps=Math.round(fpsN*1000/(now-fpsT));fpsN=0;fpsT=now;}
+
+  // physics (substep)
+  const steps=2, sdt=dt/steps;
+  let surfId=tileAt(Math.floor(car.x/TILE),Math.floor(car.y/TILE));
+  let [,topF,grip]=SURFACE[surfId]||SURFACE[7];
+  for(let s=0;s<steps;s++){
+    const fwd={x:Math.sin(car.angle),y:-Math.cos(car.angle)};
+    const up=keys.KeyW||keys.ArrowUp, down=keys.KeyS||keys.ArrowDown;
+    const left=keys.KeyA||keys.ArrowLeft, right=keys.KeyD||keys.ArrowRight;
+    const nitro=(keys.ShiftLeft||keys.ShiftRight)&&car.nitro>0;
+    if(nitro&&up)car.nitro=Math.max(0,car.nitro-dt*0.5); else car.nitro=Math.min(1,car.nitro+dt*0.12);
+    const accel=900*(nitro?1.7:1)*topF, maxSp=620*topF*(nitro?1.45:1);
+    let fSpeed=car.vx*fwd.x+car.vy*fwd.y;
+    if(up)fSpeed+=accel*sdt; if(down)fSpeed-=accel*0.75*sdt;
+    // drag / rolling resistance scaled by surface
+    fSpeed-=fSpeed*(surfId===2||surfId===4?1.6:0.55)*sdt;
+    if(!up&&!down)fSpeed-=Math.sign(fSpeed)*Math.min(Math.abs(fSpeed),260*sdt);
+    fSpeed=Math.max(-220,Math.min(maxSp,fSpeed));
+    // lateral velocity (drift with handbrake)
+    let lSpeed=-car.vx*fwd.y+car.vy*fwd.x;
+    const hand=keys.Space;
+    lSpeed*=Math.pow(hand?0.12:Math.max(0.02,1-grip*4),sdt*8)*0+Math.exp(-(hand?1.2:grip*7)*sdt);
+    // steering scaled by forward speed
+    const steer=(left?-1:0)+(right?1:0);
+    if(Math.abs(fSpeed)>8)car.angle+=steer*(hand?2.6:1.9)*sdt*Math.sign(fSpeed)*Math.min(1,Math.abs(fSpeed)/180);
+    car.vx=fwd.x*fSpeed+(-fwd.y)*lSpeed;
+    car.vy=fwd.y*fSpeed+(fwd.x)*lSpeed;
+    const nx=car.x+car.vx*sdt, ny=car.y+car.vy*sdt;
+    if(!blockedPx(nx,car.y))car.x=nx; else car.vx=0;
+    if(!blockedPx(car.x,ny))car.y=ny; else car.vy=0;
+    car.x=Math.max(40,Math.min(W*TILE-40,car.x)); car.y=Math.max(40,Math.min(H*TILE-40,car.y));
+  }
+  traffic.forEach(trafficPos);
+
+  // ---- render with viewport culling -------------------------------------
+  const scale=ZOOMS[zoomIdx], size=TILE*scale;
+  const camX=car.x*scale-cv.width/2, camY=car.y*scale-cv.height/2;
+  const tx0=Math.max(0,Math.floor(camX/size)-1), tx1=Math.min(W-1,Math.ceil((camX+cv.width)/size)+1);
+  const ty0=Math.max(0,Math.floor(camY/size)-1), ty1=Math.min(H-1,Math.ceil((camY+cv.height)/size)+1);
+  let drawn=0;
+  for(let y=ty0;y<=ty1;y++)for(let x=tx0;x<=tx1;x++){ drawTile(x,y,x*size-camX,y*size-camY,size); drawn++; }
+  // props (only types visible at this zoom, culled)
+  if(scale>=0.3)for(const p of MAP.props){
+    if(p.x<tx0-1||p.x>tx1+1||p.y<ty0-1||p.y>ty1+1)continue;
+    drawProp(p,p.x*size-camX,p.y*size-camY,size);
+  }
+  for(const b of MAP.buildings){
+    if(b.x+b.w<tx0-1||b.x>tx1+1||b.y+b.h<ty0-1||b.y>ty1+1)continue;
+    drawBuilding(b,-camX,-camY,scale);
+  }
+  for(const c of traffic){
+    const sx=c.x*scale-camX, sy=c.y*scale-camY;
+    if(sx>-80&&sx<cv.width+80&&sy>-80&&sy<cv.height+80)drawCar(sx,sy,c.angle,c.color,scale,false);
+  }
+  const px=car.x*scale-camX, py=car.y*scale-camY;
+  drawCar(px,py,car.angle,'#e2574c',scale,true);
+
+  // HUD
+  const ctxTileX=Math.floor(car.x/TILE), ctxTileY=Math.floor(car.y/TILE);
+  surfId=tileAt(ctxTileX,ctxTileY);
+  document.getElementById('surf').textContent=SURFACE[surfId][0];
+  document.getElementById('coords').textContent=`(${ctxTileX}, ${ctxTileY}) · ${districtName(ctxTileX,ctxTileY)}`;
+  document.getElementById('loc').textContent=districtName(ctxTileX,ctxTileY);
+  const kmh=Math.round(Math.hypot(car.vx,car.vy)*0.18);
+  document.getElementById('speed').textContent=kmh;
+  document.getElementById('nitro').textContent='NITRO '+'▮'.repeat(Math.round(car.nitro*8))+'▯'.repeat(8-Math.round(car.nitro*8));
+  document.getElementById('stats').textContent=`${fps} FPS · ${drawn} tiles culled-drawn · zoom ${scale}x · ${MAP.buildings.length} buildings`;
+
+  // minimap
+  mmg.imageSmoothingEnabled=false;
+  mmg.clearRect(0,0,150,200);
+  mmg.drawImage(mmBase,0,0,150,200);
+  mmg.strokeStyle='#ffd76a';mmg.lineWidth=1;
+  mmg.strokeRect(tx0/W*150,ty0/H*200,(tx1-tx0)/W*150,(ty1-ty0)/H*200);
+  mmg.fillStyle='#ff3b30';mmg.beginPath();mmg.arc(car.x/TILE/W*150,car.y/TILE/H*200,3,0,7);mmg.fill();
+  mmg.fillStyle='#fff';for(const c of traffic)mmg.fillRect(c.x/TILE/W*150-1,c.y/TILE/H*200-1,2,2);
+}
+requestAnimationFrame(frame);
+window.LEONIDA={car,teleport,map:MAP,SPAWNS};
+})();
+</script>
+</body></html>

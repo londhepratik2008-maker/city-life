@@ -1,0 +1,10 @@
+128 SEAMLESS PIXEL TEXTURES — LICENSE (c) 2026 OneHex / RetroSFX Lab
+
+You may use these textures, royalty-free, in any number of personal and commercial projects (games, apps,
+mods, videos, websites, prints, jams), with or without modification. Credit is appreciated but not required.
+
+You may NOT resell, redistribute, sublicense or share the texture files themselves (original or modified),
+alone or as part of another texture/asset pack, tileset, library or asset-store listing. Shipping them inside
+a compiled/packaged game or app is fine.
+
+All textures were generated from scratch by original procedural code (no AI image models, no third-party assets).

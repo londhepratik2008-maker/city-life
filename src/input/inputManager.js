@@ -1,0 +1,150 @@
+/**
+ * Keyboard input with named actions. The game never reads raw key codes, so
+ * controls can be rebound here (or later by a settings screen) without
+ * touching gameplay code.
+ */
+const DEFAULT_BINDINGS = {
+  accelerate: ['KeyW', 'ArrowUp'],
+  brake: ['KeyS', 'ArrowDown'],
+  left: ['KeyA', 'ArrowLeft'],
+  right: ['KeyD', 'ArrowRight'],
+  handbrake: ['Space'],
+  nitro: ['ShiftLeft', 'ShiftRight'],
+  race: ['KeyT'],
+  pause: ['KeyP', 'Escape'],
+  mute: ['KeyM'],
+  confirm: ['Enter'],
+  reset: ['KeyR'],
+  debug: ['F3'],
+};
+
+const PREVENT_DEFAULT = new Set([
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Space',
+  'ShiftLeft',
+  'ShiftRight',
+  'F3',
+]);
+
+export class InputManager {
+  constructor(bindings = DEFAULT_BINDINGS) {
+    this.bindings = bindings;
+    this.down = new Set();
+    this.pressed = new Set();
+    this.released = new Set();
+    this._typed = ''; // rolling letter buffer for typed cheat codes
+    this.attached = false;
+    this._onKeyDown = this._onKeyDown.bind(this);
+    this._onKeyUp = this._onKeyUp.bind(this);
+    this._onBlur = this._onBlur.bind(this);
+  }
+
+  attach() {
+    if (this.attached) return;
+    this.attached = true;
+    window.addEventListener('keydown', this._onKeyDown, { passive: false });
+    window.addEventListener('keyup', this._onKeyUp, { passive: false });
+    window.addEventListener('blur', this._onBlur);
+  }
+
+  detach() {
+    if (!this.attached) return;
+    this.attached = false;
+    window.removeEventListener('keydown', this._onKeyDown);
+    window.removeEventListener('keyup', this._onKeyUp);
+    window.removeEventListener('blur', this._onBlur);
+    this.down.clear();
+    this.pressed.clear();
+    this.released.clear();
+  }
+
+  _onKeyDown(event) {
+    if (event.repeat) {
+      if (PREVENT_DEFAULT.has(event.code)) event.preventDefault();
+      return;
+    }
+    if (PREVENT_DEFAULT.has(event.code)) event.preventDefault();
+    if (!this.down.has(event.code)) this.pressed.add(event.code);
+    this.down.add(event.code);
+    // Typed cheat codes: remember recent letters (driving keys included;
+    // a cheat only fires when its full sequence appears at the tail).
+    if (event.key && event.key.length === 1 && /[a-z]/i.test(event.key)) {
+      this._typed = (this._typed + event.key.toLowerCase()).slice(-32);
+    }
+  }
+
+  /**
+   * True once when the typed-letter buffer ends with the given cheat code
+   * (case-insensitive). Consumes the match so it fires a single time.
+   */
+  matchCheat(code) {
+    const needle = String(code).toLowerCase();
+    if (needle && this._typed.endsWith(needle)) {
+      this._typed = '';
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * True while the typed buffer ends with a substantial prefix of one of
+   * the given cheat codes — i.e. the player is probably typing a cheat
+   * right now. Used to suppress conflicting single-key actions (the M in
+   * LEAVEMEALONE must not toggle mute halfway through the word).
+   */
+  typingCheat(codes) {
+    return codes.some((code) => {
+      const needle = String(code).toLowerCase();
+      const prefixLen = Math.min(needle.length - 1, this._typed.length);
+      for (let len = Math.max(4, prefixLen); len >= 4; len--) {
+        if (this._typed.endsWith(needle.slice(0, len))) return true;
+      }
+      return false;
+    });
+  }
+
+  _onKeyUp(event) {
+    if (PREVENT_DEFAULT.has(event.code)) event.preventDefault();
+    if (this.down.has(event.code)) this.released.add(event.code);
+    this.down.delete(event.code);
+  }
+
+  _onBlur() {
+    this.down.clear();
+    this.pressed.clear();
+    this.released.clear();
+  }
+
+  isDown(action) {
+    const codes = this.bindings[action];
+    if (!codes) return false;
+    return codes.some((code) => this.down.has(code));
+  }
+
+  wasPressed(action) {
+    const codes = this.bindings[action];
+    if (!codes) return false;
+    return codes.some((code) => this.pressed.has(code));
+  }
+
+  wasReleased(action) {
+    const codes = this.bindings[action];
+    if (!codes) return false;
+    return codes.some((code) => this.released.has(code));
+  }
+
+  endFrame() {
+    this.pressed.clear();
+    this.released.clear();
+  }
+
+  get axis() {
+    return {
+      x: (this.isDown('right') ? 1 : 0) - (this.isDown('left') ? 1 : 0),
+      y: (this.isDown('brake') ? 1 : 0) - (this.isDown('accelerate') ? 1 : 0),
+    };
+  }
+}

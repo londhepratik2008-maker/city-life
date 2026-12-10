@@ -1,0 +1,745 @@
+import { TileType, Zone } from '../world/tileTypes.js';
+import { BEACH_START_Y } from '../world/districts.js';
+import { TileFactory } from './tileFactory.js';
+import { BuildingRenderer } from './buildingRenderer.js';
+import { PropSprites } from './propSprites.js';
+import { signalHeadPoint } from '../traffic/LaneFollowing.js';
+
+/**
+ * Canvas 2D renderer. Draws the cached ground layer, road markings, buildings,
+ * and a y-sorted pass of props + the player car. All coordinates passed to the
+ * canvas are in CSS pixels; the device-pixel-ratio transform is applied here.
+ */
+export class Renderer {
+  constructor(canvas, world, assets) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d', { alpha: false });
+    this.world = world;
+    this.assets = assets;
+    this.tiles = new TileFactory(assets, world);
+    this.buildings = new BuildingRenderer(this.tiles);
+    this.props = new PropSprites(assets);
+    this.dpr = 1;
+    this.width = 1;
+    this.height = 1;
+    this._carImage = this.props.getPlayerCar();
+    this._sortBuffer = [];
+    this._drawCount = 0;
+  }
+
+  resize(width, height, dpr) {
+    this.width = Math.max(1, Math.floor(width));
+    this.height = Math.max(1, Math.floor(height));
+    this.dpr = Math.max(1, Math.min(dpr || 1, 2));
+    this.canvas.width = Math.floor(this.width * this.dpr);
+    this.canvas.height = Math.floor(this.height * this.dpr);
+    this.ctx.imageSmoothingEnabled = false;
+  }
+
+  render(state) {
+    const { camera, player, traffic, time, effects, missionMarker, airTraffic, trafficLights, pedestrians, playerDamage } = state;
+    this._playerDamage = playerDamage || 0;
+    const ctx = this.ctx;
+    const view = camera.view;
+    const offsetX = camera.offsetX;
+    const offsetY = camera.offsetY;
+    const width = this.width;
+    const height = this.height;
+
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+
+    // Backdrop visible only if the viewport is larger than the city.
+    ctx.fillStyle = '#1b3949';
+    ctx.fillRect(0, 0, width, height);
+
+    this._drawGround(ctx, view, offsetX, offsetY, time);
+    this._drawShoreFoam(ctx, view, offsetX, offsetY, time);
+    this._drawWaterShimmer(ctx, view, offsetX, offsetY, time);
+    this._drawParkingLots(ctx, view, offsetX, offsetY);
+    this._drawRoadMarkings(ctx, view, offsetX, offsetY);
+    if (effects) effects.drawSkidMarks(ctx, offsetX, offsetY, view);
+    this._drawBuildings(ctx, view, offsetX, offsetY);
+    this._drawPropsAndCar(ctx, view, offsetX, offsetY, player, traffic, pedestrians || []);
+    if (trafficLights) this._drawTrafficLights(ctx, view, offsetX, offsetY, trafficLights);
+    this._drawIncidentCones(ctx, view, offsetX, offsetY);
+    if (effects) effects.drawSmoke(ctx, offsetX, offsetY, view);
+    if (missionMarker) this._drawMissionMarker(ctx, offsetX, offsetY, time, missionMarker);
+    if (airTraffic && airTraffic.length) {
+      this._drawAirTraffic(ctx, offsetX, offsetY, time, airTraffic);
+    }
+  }
+
+  /* -------------------------------------------------------- traffic lights */
+
+  /** Orange warning cones around incident wrecks (Phase 5). */
+  _drawIncidentCones(ctx, view, offsetX, offsetY) {
+    const incidents = this.world.incidents;
+    if (!incidents || !incidents.length) return;
+    for (const inc of incidents) {
+      for (const cone of inc.cones) {
+        const x = Math.round(cone.x - offsetX);
+        const y = Math.round(cone.y - offsetY);
+        if (x < -20 || y < -20 || x > view.w + 20 || y > view.h + 20) continue;
+        ctx.fillStyle = 'rgba(8,10,13,0.3)';
+        ctx.beginPath();
+        ctx.ellipse(x + 1, y + 5, 6, 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#e86a1e';
+        ctx.beginPath();
+        ctx.moveTo(x, y - 8);
+        ctx.lineTo(x - 6, y + 5);
+        ctx.lineTo(x + 6, y + 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#f5f2ea';
+        ctx.fillRect(x - 3.5, y - 2, 7, 2.5);
+      }
+    }
+  }
+
+  /** Dynamic signal heads for controlled intersections (Phase 3). */
+  _drawTrafficLights(ctx, view, offsetX, offsetY, signalCtx) {
+    const manager = signalCtx.manager;
+    if (!manager) return;
+    const t = signalCtx.time || 0;
+    const ts = this.world.tileSize;
+    // heading -> intersection side the traffic approaches from
+    const sideOf = { 0: 'bottom', 1: 'left', 2: 'top', 3: 'right' };
+    for (const controller of manager.controllers) {
+      const rect = controller.rect;
+      const px = rect.x * ts;
+      const py = rect.y * ts;
+      const pw = rect.w * ts;
+      const ph = rect.h * ts;
+      if (px + pw < view.left - 64 || px > view.right + 64 || py + ph < view.top - 64 || py > view.bottom + 64) {
+        continue;
+      }
+      for (let heading = 0; heading < 4; heading++) {
+        if (rect.sides && !rect.sides[sideOf[heading]]) continue;
+        const pt = signalHeadPoint(rect, heading, ts);
+        const sx = Math.round(pt.x - offsetX);
+        const sy = Math.round(pt.y - offsetY);
+        if (sx < -32 || sy < -48 || sx > view.w + 32 || sy > view.h + 48) continue;
+        const state = manager.stateForHeading(controller, heading, t);
+        // Pole + head box with three lamps (red top, yellow mid, green low).
+        ctx.fillStyle = '#2b2f36';
+        ctx.fillRect(sx - 1, sy - 16, 2, 16);
+        ctx.fillStyle = '#16181d';
+        ctx.fillRect(sx - 5, sy - 34, 10, 20);
+        const lamps = [
+          ['red', '#ff4b3e', '#401a16'],
+          ['yellow', '#ffc93e', '#40350f'],
+          ['green', '#3fe06f', '#123d20'],
+        ];
+        lamps.forEach(([name, on, off], i) => {
+          ctx.fillStyle = state === name ? on : off;
+          ctx.beginPath();
+          ctx.arc(sx, sy - 29 + i * 6.5, 2.4, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+    }
+  }
+
+  /* ----------------------------------------------------------- ground tiles */
+  _drawGround(ctx, view, offsetX, offsetY, time) {
+    const { terrain, variant, zone, width, height } = this.world;
+    const beachStartY = this.world.beachStartY ?? BEACH_START_Y;
+    const ts = this.world.tileSize;
+    const margin = 1;
+    const startX = Math.max(0, Math.floor(view.left / ts) - margin);
+    const endX = Math.min(width - 1, Math.ceil(view.right / ts) + margin);
+    const startY = Math.max(0, Math.floor(view.top / ts) - margin);
+    const endY = Math.min(height - 1, Math.ceil(view.bottom / ts) + margin);
+
+    this._drawBeach(ctx, view, offsetX, offsetY);
+
+    for (let ty = startY; ty <= endY; ty++) {
+      for (let tx = startX; tx <= endX; tx++) {
+        const i = ty * width + tx;
+        const type = terrain[i];
+        const v = variant[i];
+        const sx = tx * ts - offsetX;
+        const sy = ty * ts - offsetY;
+
+        // The beach strip is pre-rendered as a smooth overlay; keep drawing
+        // sandbox/park sand and the pond through the normal tile path.
+        if (
+          ty >= beachStartY &&
+          (type === TileType.SAND || type === TileType.WATER)
+        ) {
+          continue;
+        }
+
+        if (type === TileType.WATER) {
+          const frame = this.tiles.getWaterFrame(time, tx, ty, v);
+          if (frame) {
+            ctx.drawImage(frame, sx, sy, ts, ts);
+          } else {
+            ctx.drawImage(this.tiles.getTile(type, v, zone[i]), sx, sy);
+          }
+        } else {
+          ctx.drawImage(this.tiles.getTile(type, v, zone[i]), sx, sy);
+        }
+
+        if (type === TileType.SIDEWALK || type === TileType.PLAZA) {
+          this._drawCurbEdge(ctx, tx, ty, sx, sy, ts);
+        }
+      }
+    }
+  }
+
+  /** Light kerb line where pavement meets asphalt. */
+  _drawCurbEdge(ctx, tx, ty, sx, sy, ts) {
+    const w = this.world;
+    const road = (x, y) => w.tileAt(x, y) === TileType.ROAD;
+    if (road(tx, ty - 1)) {
+      ctx.fillStyle = 'rgba(238, 235, 219, 0.16)';
+      ctx.fillRect(sx, sy, ts, 2);
+    }
+    if (road(tx, ty + 1)) {
+      ctx.fillStyle = 'rgba(24, 26, 30, 0.18)';
+      ctx.fillRect(sx, sy + ts - 2, ts, 2);
+    }
+    if (road(tx - 1, ty)) {
+      ctx.fillStyle = 'rgba(238, 235, 219, 0.13)';
+      ctx.fillRect(sx, sy, 2, ts);
+    }
+    if (road(tx + 1, ty)) {
+      ctx.fillStyle = 'rgba(24, 26, 30, 0.16)';
+      ctx.fillRect(sx + ts - 2, sy, 2, ts);
+    }
+  }
+
+  /* --------------------------------------------------------------- shoreline */
+
+  /** Blit the pre-rendered beach strip before the normal tile pass. */
+  _drawBeach(ctx, view, offsetX, offsetY) {
+    const overlay = this.tiles.beachOverlay;
+    if (!overlay) return;
+    const ts = this.world.tileSize;
+    const top = (this.world.beachStartY ?? BEACH_START_Y) * ts;
+    const worldW = this.world.width * ts;
+    const worldH = this.world.height * ts;
+    const left = Math.max(0, Math.floor(view.left));
+    const right = Math.min(worldW, Math.ceil(view.right));
+    const yTop = Math.max(top, Math.floor(view.top));
+    const yBottom = Math.min(worldH, Math.ceil(view.bottom));
+    const w = right - left;
+    const h = yBottom - yTop;
+    if (w <= 0 || h <= 0) return;
+
+    ctx.drawImage(
+      overlay,
+      left,
+      yTop - top,
+      w,
+      h,
+      left - offsetX,
+      yTop - offsetY,
+      w,
+      h,
+    );
+  }
+
+  _drawShoreFoam(ctx, view, offsetX, offsetY, time) {
+    const ts = this.world.tileSize;
+    if (view.bottom < (this.world.beachStartY ?? BEACH_START_Y) * ts - 64) return;
+    const worldW = this.world.width * ts;
+    const slice = 4;
+    const start = Math.max(0, Math.floor(view.left / slice) * slice - slice);
+    const end = Math.min(worldW, Math.ceil(view.right) + slice);
+
+    for (let px = start; px <= end; px += slice) {
+      const tx = Math.floor(px / ts);
+      const shore = this.world.shoreline[tx];
+      if (!shore) continue;
+      // Do not paint surf across the pier deck.
+      if (this.world.tileAt(tx, shore) !== TileType.WATER) continue;
+
+      const wave =
+        Math.sin(px * 0.09 + time * 0.9) * 2.4 +
+        Math.sin(px * 0.028 - time * 0.55) * 2;
+      const fy = this.tiles.shoreYAt(px) + wave - offsetY;
+      if (fy < -40 || fy > this.height + 40) continue;
+      const sx = Math.round(px - offsetX);
+
+      ctx.fillStyle = 'rgba(247, 250, 247, 0.55)';
+      ctx.fillRect(sx, Math.round(fy) - 1, slice, 3);
+      ctx.fillStyle = 'rgba(206, 242, 240, 0.32)';
+      ctx.fillRect(sx, Math.round(fy + 3), slice, 2);
+
+      const wash = Math.sin(px * 0.05 - time * 0.7 + 2) * 3;
+      ctx.fillStyle = 'rgba(222, 247, 244, 0.22)';
+      ctx.fillRect(sx, Math.round(fy + 9 + wash), slice, 1);
+
+      const lace = Math.sin(px * 0.23 + time * 1.4);
+      if (lace > 0.82) {
+        ctx.fillStyle = 'rgba(247, 250, 247, 0.25)';
+        const w = 5 + Math.round((lace - 0.82) * 50);
+        ctx.fillRect(sx, Math.round(fy + 13 + wash * 0.5), w, 1);
+      }
+    }
+  }
+
+  /** Slow highlights drifting through the shallows. */
+  _drawWaterShimmer(ctx, view, offsetX, offsetY, time) {
+    const ts = this.world.tileSize;
+    const worldW = this.world.width * ts;
+    const start = Math.max(0, Math.floor(view.left / 8) * 8);
+    const end = Math.min(worldW, Math.ceil(view.right) + 8);
+
+    for (let px = start; px <= end; px += 8) {
+      const tx = Math.floor(px / ts);
+      const shore = this.world.shoreline[tx];
+      if (!shore) continue;
+      if (this.world.tileAt(tx, shore) !== TileType.WATER) continue;
+
+      const base = this.tiles.shoreYAt(px) - offsetY;
+      for (let k = 0; k < 3; k++) {
+        const depth = 26 + k * 38 + Math.sin(px * 0.03 + time * 0.5 + k) * 3;
+        const y = base + depth;
+        if (y < -4 || y > this.height + 4) continue;
+        const alpha =
+          0.045 +
+          0.035 * (0.5 + 0.5 * Math.sin(px * 0.06 + time * 0.9 + k * 2));
+        const w = 5 + k * 3 + Math.round(2 * Math.sin(px * 0.08 + time + k));
+        ctx.fillStyle = `rgba(196, 247, 244, ${alpha.toFixed(3)})`;
+        ctx.fillRect(Math.round(px - offsetX), Math.round(y), w, 1);
+      }
+    }
+  }
+
+  /* ------------------------------------------------------------ parking lots */
+  _drawParkingLots(ctx, view, offsetX, offsetY) {
+    const ts = this.world.tileSize;
+    const lots = this.world.parkingNear(view.left, view.top, view.right, view.bottom);
+    for (const lot of lots) {
+      const overlay = this.tiles.getParkingOverlay(lot);
+      if (!overlay) continue;
+      ctx.drawImage(overlay, lot.x * ts - offsetX, lot.y * ts - offsetY);
+    }
+  }
+
+  /* ---------------------------------------------------------- road markings */
+  _drawRoadMarkings(ctx, view, offsetX, offsetY) {
+    const dashes = this.tiles.laneDashes;
+    for (const dash of dashes) {
+      if (
+        dash.x + dash.w < view.left ||
+        dash.x > view.right ||
+        dash.y + dash.h < view.top ||
+        dash.y > view.bottom
+      ) {
+        continue;
+      }
+      ctx.fillStyle = 'rgba(230, 217, 167, 0.62)';
+      ctx.fillRect(dash.x - offsetX, dash.y - offsetY, dash.w, dash.h);
+    }
+
+    const crosswalks = this.tiles.crosswalks;
+    ctx.fillStyle = 'rgba(232, 232, 216, 0.55)';
+    for (const stripe of crosswalks) {
+      if (
+        stripe.x + stripe.w < view.left ||
+        stripe.x > view.right ||
+        stripe.y + stripe.h < view.top ||
+        stripe.y > view.bottom
+      ) {
+        continue;
+      }
+      ctx.fillRect(stripe.x - offsetX, stripe.y - offsetY, stripe.w, stripe.h);
+    }
+  }
+
+  /* --------------------------------------------------------------- buildings */
+  _drawBuildings(ctx, view, offsetX, offsetY) {
+    const buildings = this.world
+      .buildingsNear(view.left - 48, view.top - 48, view.right + 48, view.bottom + 48)
+      .sort((a, b) => a.y - b.y || a.x - b.x);
+
+    this.buildings.beginFrame(offsetX, offsetY);
+
+    for (const building of buildings) {
+      const sx = building.x * this.world.tileSize - offsetX;
+      const sy = building.y * this.world.tileSize - offsetY;
+      const w = building.w * this.world.tileSize;
+      const h = building.h * this.world.tileSize;
+
+      ctx.fillStyle = 'rgba(7, 10, 13, 0.24)';
+      ctx.fillRect(sx + 7, sy + 9, w, h);
+
+      this.buildings.draw(ctx, building, sx, sy, offsetX, offsetY);
+    }
+  }
+
+  /* ---------------------------------------------------- props + player car */
+  _drawPropsAndCar(ctx, view, offsetX, offsetY, player, traffic = [], pedestrians = []) {
+    const margin = 110;
+    const props = this.world.propsNear(
+      view.left - margin,
+      view.top - margin,
+      view.right + margin,
+      view.bottom + margin,
+    );
+
+    // Ground decals (towels, lily pads) go beneath everything upright.
+    for (const prop of props) {
+      if (!prop.flat) continue;
+      this._drawProp(ctx, prop, offsetX, offsetY);
+    }
+
+    const sortable = this._sortBuffer;
+    sortable.length = 0;
+    for (const prop of props) {
+      if (prop.flat) continue;
+      sortable.push({
+        y: prop.anchor === 'center' ? prop.y : prop.y,
+        prop,
+      });
+    }
+    sortable.push({ y: player.y + 24, player: true });
+    for (const vehicle of traffic) {
+      // Stopped cars must still be drawn (skipping them made traffic vanish).
+      sortable.push({ y: vehicle.y + 24, traffic: true, vehicle });
+    }
+    for (const ped of pedestrians) {
+      sortable.push({ y: ped.y + 8, ped });
+    }
+    sortable.sort((a, b) => a.y - b.y);
+
+    for (const entry of sortable) {
+      if (entry.player) this._drawPlayerCar(ctx, player, offsetX, offsetY);
+      else if (entry.traffic) this._drawTraffic(ctx, entry.vehicle, offsetX, offsetY);
+      else if (entry.ped) this._drawPedestrian(ctx, entry.ped, offsetX, offsetY);
+      else this._drawProp(ctx, entry.prop, offsetX, offsetY);
+    }
+  }
+
+  /** Procedural top-down pedestrian (Phase 5): shadow, bobbing body, head. */
+  _drawPedestrian(ctx, ped, offsetX, offsetY) {
+    const x = Math.round(ped.x - offsetX);
+    const y = Math.round(ped.y - offsetY);
+    const SHIRTS = ['#c8402e', '#2f6fb2', '#3f9e4d', '#e0a100', '#7a4fa3', '#2a8f83', '#e8e3d8', '#333a45'];
+    const SKIN = ['#f2c9a0', '#c98d5f', '#8a5a3b', '#6b4226'];
+    const shirt = SHIRTS[Math.abs(ped.variant) % SHIRTS.length];
+    const skin = SKIN[Math.abs(ped.variant >> 3) % SKIN.length];
+    const bob = ped.moving ? Math.sin(ped.bobPhase * 2.2) * 1.4 : 0;
+    ctx.save();
+    ctx.translate(x, y);
+    // shadow
+    ctx.fillStyle = 'rgba(8,10,13,0.30)';
+    ctx.beginPath();
+    ctx.ellipse(1, 5, 6, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.rotate(ped.angle || 0);
+    // legs (stride flicker opposite each other)
+    const stride = ped.moving ? Math.sin(ped.bobPhase * 2.2) * 3 : 0;
+    ctx.fillStyle = '#2c2f36';
+    ctx.fillRect(-4 + stride * 0.4, 1, 3, 5);
+    ctx.fillRect(1 - stride * 0.4, 1, 3, 5);
+    // torso (shirt) with walk bob
+    ctx.fillStyle = shirt;
+    ctx.beginPath();
+    ctx.ellipse(0, -2 + bob * 0.3, 4.6, 5.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // head toward facing direction (local -y after rotate)
+    ctx.fillStyle = skin;
+    ctx.beginPath();
+    ctx.arc(0, -5 + bob * 0.3, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /** Damage smoke puffs above the hood (shared by traffic + player). */
+  _drawDamageSmoke(ctx, damage, seed, dh) {
+    if (!damage || damage <= 35) return;
+    const now = performance.now();
+    const puffs = damage > 75 ? 3 : damage > 55 ? 2 : 1;
+    for (let i = 0; i < puffs; i++) {
+      const phase = ((now / 900) + seed * 0.37 + i * 0.34) % 1;
+      const r = 3 + phase * 8;
+      const alpha = (1 - phase) * 0.34 * (damage / 100);
+      const dark = damage > 70;
+      ctx.fillStyle = dark ? `rgba(40,40,44,${alpha.toFixed(3)})` : `rgba(170,170,175,${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(Math.sin((seed + i * 7) * 12.9898) * 4 + phase * 3, -dh / 2 - phase * 16, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  /** Actual sprite for a traffic vehicle: catalog art, else generic car. */
+  _vehicleImage(vehicle) {
+    if (vehicle.type && this.assets) {
+      const image = this.assets.sprite(vehicle.type.sprite);
+      if (image) return image;
+    }
+    const info = this.props.get({
+      type: 'parkedCar',
+      variant: (vehicle.id * 7919) % 100000,
+    });
+    return info && info.image ? info.image : null;
+  }
+
+  _drawTraffic(ctx, vehicle, offsetX, offsetY) {
+    const image = this._vehicleImage(vehicle);
+    if (!image) return;
+    const dw = image.width;
+    const dh = image.height;
+
+    ctx.save();
+    ctx.translate(Math.round(vehicle.x - offsetX), Math.round(vehicle.y - offsetY));
+
+    // Contact shadow.
+    ctx.save();
+    ctx.rotate(vehicle.angle);
+    ctx.fillStyle = 'rgba(8, 10, 13, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(2, 4, dw * 0.42, dh * 0.44, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.rotate(vehicle.angle);
+    ctx.drawImage(image, -Math.round(dw / 2), -Math.round(dh / 2), dw, dh);
+
+    // Police livery overlay (Phase 4): white band only on generic cars;
+    // the police sprites already carry their own paintwork.
+    if (vehicle.isPolice) {
+      const hasLivery = vehicle.type && /police/.test(vehicle.type.id);
+      if (!hasLivery) {
+        ctx.fillStyle = 'rgba(245,245,240,0.9)';
+        ctx.fillRect(-Math.round(dw / 2) + 2, 1, dw - 4, 5);
+      }
+      const flash = Math.floor(performance.now() / 280) % 2 === 0;
+      ctx.fillStyle = flash ? '#ff3b30' : 'rgba(255,59,48,0.35)';
+      ctx.beginPath();
+      ctx.arc(-dw * 0.22, -3, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = flash ? 'rgba(60,140,255,0.35)' : '#3c8cff';
+      ctx.beginPath();
+      ctx.arc(dw * 0.22, -3, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    this._drawDamageSmoke(ctx, vehicle.damage || 0, vehicle.id || 0, dh);
+    ctx.restore();
+  }
+
+  /**
+   * Ambient aircraft (Phase 6). Sorted by altitude so high planes pass over
+   * low helicopters; each casts a displaced shadow so height reads clearly.
+   */
+  _drawAirTraffic(ctx, offsetX, offsetY, time, airTraffic) {
+    const list = [...airTraffic].sort((a, b) => a.altitude - b.altitude);
+    for (const v of list) {
+      const image = v.type ? this.assets.sprite(v.type.sprite) : null;
+      const dw = image ? image.width : 60;
+      const dh = image ? image.height : 60;
+      const x = v.x - offsetX;
+      const y = v.y - offsetY;
+      if (x < -160 || y < -160 || x > this.width + 160 || y > this.height + 160) continue;
+
+      const alt = v.altitude || 0;
+      // Sunset sun sits low to the west: shadow falls east/down.
+      const shX = x + alt * 0.16;
+      const shY = y + alt * 0.28;
+      const shrink = 1 - Math.min(0.4, alt / 1000);
+      ctx.save();
+      ctx.translate(shX, shY);
+      ctx.rotate(v.angle);
+      ctx.fillStyle = 'rgba(8, 10, 13, 0.17)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, dw * 0.42 * shrink, dh * 0.42 * shrink, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      if (!image) continue;
+      const scale = 1 + alt / 2200;
+      ctx.save();
+      ctx.translate(Math.round(x), Math.round(y));
+      ctx.rotate(v.angle);
+      // Bank roll: compress the silhouette slightly across the wing axis.
+      const roll = Math.abs(v.bank || 0);
+      if (roll > 0.01) ctx.scale(1 - roll * 0.22, 1);
+      const w = dw * scale;
+      const h = dh * scale;
+      ctx.drawImage(image, -Math.round(w / 2), -Math.round(h / 2), Math.round(w), Math.round(h));
+
+      // Helicopter rotor blur disc.
+      if (v.kind === 'heli') {
+        ctx.save();
+        ctx.rotate(v.rotorPhase || 0);
+        ctx.globalAlpha = 0.13;
+        ctx.strokeStyle = '#dfe9f2';
+        ctx.lineWidth = Math.max(1, dw * 0.02);
+        ctx.beginPath();
+        ctx.moveTo(-dw * 0.46, 0);
+        ctx.lineTo(dw * 0.46, 0);
+        ctx.moveTo(0, -dw * 0.46);
+        ctx.lineTo(0, dw * 0.46);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+  }
+
+  /** Pulsing ground beacon + floating diamond at the active mission target. */
+  _drawMissionMarker(ctx, offsetX, offsetY, time, marker) {
+    const x = marker.x - offsetX;
+    const y = marker.y - offsetY;
+    const color =
+      marker.phase === 'pickup' ? '#7ee08a'
+      : marker.phase === 'checkpoint' ? '#39d5ff'
+      : '#ffb04c';
+    // Off-screen target: draw a pulsing edge arrow pointing toward it so
+    // the next checkpoint/destination is always visible (spec: indicator).
+    if (x < -40 || y < -40 || x > this.width + 40 || y > this.height + 40) {
+      let cx = Math.max(36, Math.min(this.width - 36, x));
+      let cy = Math.max(36, Math.min(this.height - 36, y));
+      // Keep edge arrows out from behind the HUD cards (minimap/speedometer
+      // on the right, controls/mission stack on the left).
+      if (cx >= this.width - 36 && this.width > 700) cy = Math.max(205, Math.min(this.height - 185, cy));
+      else if (cx <= 36 && this.width > 700) cy = Math.max(130, Math.min(this.height - 330, cy));
+      const ang = Math.atan2(y - cy, x - cx);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(ang);
+      ctx.globalAlpha = 0.75 + Math.sin(time * 5) * 0.25;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(18, 0);
+      ctx.lineTo(-10, -10);
+      ctx.lineTo(-10, 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+    const pulse = (time * 1.4) % 1;
+    ctx.save();
+    // Ground ring expanding toward the player.
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.85 * (1 - pulse);
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, y, 10 + pulse * 26, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 0.9;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(x, y, 15, 0, Math.PI * 2);
+    ctx.stroke();
+    // Vertical beam.
+    const bob = Math.sin(time * 3.2) * 4;
+    ctx.fillStyle = color;
+    ctx.globalAlpha = 0.35;
+    ctx.fillRect(x - 3, y - 64 + bob, 6, 52);
+    ctx.globalAlpha = 1;
+    // Floating diamond.
+    ctx.save();
+    ctx.translate(x, y - 58 + bob);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillRect(-6, -6, 12, 12);
+    ctx.restore();
+    ctx.restore();
+  }
+
+  _drawProp(ctx, prop, offsetX, offsetY) {
+    const info = this.props.get(prop);
+    if (!info || !info.image) return;
+    const image = info.image;
+    const scale = prop.scale || 1;
+    const dw = Math.round(image.width * scale);
+    const dh = Math.round(image.height * scale);
+    const x = Math.round(prop.x - offsetX);
+    const y = Math.round(prop.y - offsetY);
+
+    if (info.rotatable && prop.rotation) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(prop.rotation);
+      ctx.drawImage(image, -Math.round(dw / 2), -Math.round(dh / 2), dw, dh);
+      ctx.restore();
+    } else if (info.anchor === 'center') {
+      ctx.drawImage(image, x - Math.round(dw / 2), y - Math.round(dh / 2), dw, dh);
+    } else {
+      ctx.drawImage(image, x - Math.round(dw / 2), y - dh, dw, dh);
+    }
+  }
+
+  _drawPlayerCar(ctx, player, offsetX, offsetY) {
+    const image = this._carImage;
+    if (!image) return;
+    const x = Math.round(player.x - offsetX);
+    const y = Math.round(player.y - offsetY);
+    const dw = image.width;
+    const dh = image.height;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Contact shadow.
+    ctx.save();
+    ctx.rotate(player.angle);
+    ctx.fillStyle = 'rgba(8, 10, 13, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(2, 4, dw * 0.42, dh * 0.44, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.rotate(player.angle);
+    ctx.drawImage(image, -Math.round(dw / 2), -Math.round(dh / 2), dw, dh);
+
+    // Brake / reverse lights sit on the sprite's rear edge.
+    if (player.braking) {
+      ctx.fillStyle = 'rgba(255, 86, 70, 0.95)';
+      ctx.fillRect(-11, Math.round(dh / 2) - 7, 5, 3);
+      ctx.fillRect(6, Math.round(dh / 2) - 7, 5, 3);
+    } else if (player.speed < -6) {
+      ctx.fillStyle = 'rgba(240, 240, 222, 0.9)';
+      ctx.fillRect(-11, Math.round(dh / 2) - 7, 5, 3);
+      ctx.fillRect(6, Math.round(dh / 2) - 7, 5, 3);
+    }
+
+    // Nitro exhaust flames (Phase 4+): flickering twin cones at the rear.
+    if (player.nitroActive) {
+      const now = performance.now();
+      for (const side of [-1, 1]) {
+        const ex = side * 8;
+        const len = 15 + Math.sin(now / 37 + side * 2.1) * 5 + Math.sin(now / 13 + side) * 4;
+        ctx.fillStyle = 'rgba(255, 122, 40, 0.85)';
+        ctx.beginPath();
+        ctx.moveTo(ex - 4, dh / 2 - 3);
+        ctx.lineTo(ex + 4, dh / 2 - 3);
+        ctx.lineTo(ex, dh / 2 + len);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255, 210, 80, 0.95)';
+        ctx.beginPath();
+        ctx.moveTo(ex - 2, dh / 2 - 3);
+        ctx.lineTo(ex + 2, dh / 2 - 3);
+        ctx.lineTo(ex, dh / 2 + len * 0.55);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    this._drawDamageSmoke(ctx, this._playerDamage || 0, 99991, dh);
+
+    ctx.restore();
+  }
+
+  get stats() {
+    return {
+      dpr: this.dpr,
+      width: this.width,
+      height: this.height,
+      tileCache: this.tiles.cache.size,
+      laneDashes: this.tiles.laneDashes.length,
+      crosswalks: this.tiles.crosswalks.length,
+    };
+  }
+}

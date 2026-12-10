@@ -1,0 +1,913 @@
+/* ============================================================ CITY LIFE ===
+   Phase 1 — interface styling
+   ========================================================================= */
+:root {
+  --ink: #f2efe2;
+  --ink-dim: #aeb5b3;
+  --panel: rgba(12, 18, 25, 0.82);
+  --panel-line: rgba(214, 226, 219, 0.16);
+  --accent: #f0b34c;
+  --accent-2: #46c2b3;
+  --danger: #e8654f;
+  --ui-font: "Consolas", "SFMono-Regular", "Cascadia Mono", "Courier New", monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0b1016;
+  color: var(--ink);
+  font-family: var(--ui-font);
+  -webkit-font-smoothing: none;
+  user-select: none;
+}
+
+#game-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+#game-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  background: #1a2b35;
+  outline: none;
+}
+
+/* Sunset colour grade + subtle CRT-ish finish (Phase 5).
+   Warm wash over the whole scene (no blur/distortion of the pixel art),
+   a low sun glow from the top-right, and a soft vignette. */
+.screen-fx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  background:
+    radial-gradient(ellipse 90% 70% at 78% 8%, rgba(255, 176, 92, 0.20), transparent 55%),
+    linear-gradient(180deg, rgba(255, 166, 88, 0.10) 0%, rgba(255, 140, 90, 0.05) 45%, rgba(38, 32, 74, 0.10) 100%),
+    radial-gradient(ellipse at 50% 45%, transparent 50%, rgba(10, 8, 20, 0.42) 100%),
+    repeating-linear-gradient(
+      to bottom,
+      rgba(255, 255, 255, 0.022) 0px,
+      rgba(255, 255, 255, 0.022) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+  mix-blend-mode: normal;
+}
+
+/* ------------------------------------------------------------- top HUD --- */
+#hud-top {
+  position: absolute;
+  z-index: 5;
+  top: 18px;
+  left: 18px;
+  right: 18px;
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  pointer-events: none;
+}
+
+.brand-block {
+  flex: 0 0 auto;
+  padding-top: 2px;
+}
+
+.brand {
+  font-size: 29px;
+  line-height: 0.85;
+  font-weight: 800;
+  letter-spacing: 0.055em;
+  text-shadow: 3px 3px 0 rgba(0, 0, 0, 0.55);
+}
+
+.brand span {
+  color: var(--accent);
+}
+
+.phase-tag {
+  margin-top: 8px;
+  display: inline-block;
+  padding: 3px 7px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: #0b1016;
+  background: var(--accent);
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.35);
+}
+
+#location-chip {
+  margin-top: 6px;
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 9px;
+  padding: 9px 15px 9px 12px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-left: 3px solid var(--accent-2);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(3px);
+  min-width: 220px;
+}
+
+.location-dot {
+  grid-row: 1 / span 2;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent-2);
+  box-shadow: 0 0 12px currentColor;
+  color: var(--accent-2);
+}
+
+#location-name {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+  line-height: 1.1;
+}
+
+.location-sub {
+  font-size: 9px;
+  letter-spacing: 0.09em;
+  color: var(--ink-dim);
+  line-height: 1.2;
+}
+
+.minimap-card {
+  margin-left: auto;
+  width: 224px;
+  padding: 8px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(3px);
+}
+
+.minimap-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9px;
+  letter-spacing: 0.18em;
+  color: var(--ink-dim);
+  margin-bottom: 6px;
+}
+
+.minimap-north {
+  color: var(--accent);
+}
+
+#minimap {
+  display: block;
+  width: 208px;
+  height: 148px;
+  image-rendering: pixelated;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #1f2b27;
+}
+
+.minimap-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 9px;
+  margin-top: 6px;
+  font-size: 7.5px;
+  letter-spacing: 0.05em;
+  color: var(--ink-dim);
+}
+
+.minimap-foot span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.dot {
+  width: 5px;
+  height: 5px;
+  display: inline-block;
+}
+
+.dot-downtown { background: #6f9fd4; }
+.dot-residential { background: #7fbd73; }
+.dot-industrial { background: #c59b62; }
+.dot-entertainment { background: #d67f9f; }
+
+/* --------------------------------------------------------- district banner */
+#district-banner {
+  position: absolute;
+  top: 120px;
+  left: 50%;
+  transform: translate(-50%, -12px);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease, transform 0.35s ease;
+  text-align: center;
+}
+
+#district-banner.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+#district-banner-kicker {
+  font-size: 9px;
+  letter-spacing: 0.42em;
+  color: var(--accent);
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.7);
+}
+
+#district-banner-name {
+  font-size: 27px;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  color: #fffaf0;
+  text-shadow: 3px 3px 0 rgba(0, 0, 0, 0.6);
+}
+
+/* --------------------------------------------------------------- controls */
+#controls-card {
+  position: absolute;
+  left: 18px;
+  bottom: 18px;
+  z-index: 5;
+  width: 252px;
+  padding: 11px 13px 10px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+  pointer-events: none;
+  backdrop-filter: blur(3px);
+}
+
+.controls-title {
+  font-size: 9px;
+  letter-spacing: 0.3em;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+
+.keys-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink);
+  background: #26323c;
+  border: 1px solid #40505d;
+  border-bottom-width: 3px;
+  border-radius: 2px;
+}
+
+.key.wide {
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  padding: 0 7px;
+}
+
+.key.mini {
+  min-width: 17px;
+  height: 17px;
+  font-size: 9px;
+}
+
+.keys-or {
+  font-size: 9px;
+  color: var(--ink-dim);
+  margin: 0 2px;
+}
+
+.controls-help {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 9px;
+  font-size: 9px;
+  letter-spacing: 0.03em;
+  color: var(--ink-dim);
+  line-height: 1.3;
+}
+
+.reset-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ------------------------------------------------------------ speedometer */
+#speedometer {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  z-index: 5;
+  width: 170px;
+  padding: 10px 14px 11px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-right: 3px solid var(--accent);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+  text-align: right;
+  pointer-events: none;
+  backdrop-filter: blur(3px);
+}
+
+.speed-label {
+  font-size: 8px;
+  letter-spacing: 0.3em;
+  color: var(--ink-dim);
+}
+
+.speed-value {
+  margin-top: 1px;
+  font-size: 38px;
+  font-weight: 800;
+  line-height: 1;
+  color: #fff8e9;
+  text-shadow: 3px 3px 0 rgba(0, 0, 0, 0.5);
+}
+
+.speed-value small {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  margin-left: 5px;
+  font-weight: 700;
+}
+
+.gear-line {
+  margin-top: 6px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+}
+
+#gear-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 18px;
+  background: var(--accent);
+  color: #10151b;
+  font-weight: 800;
+}
+
+.gear-label {
+  font-size: 8px;
+  letter-spacing: 0.24em;
+  color: var(--ink-dim);
+}
+
+#drift-flag {
+  display: inline-block;
+  margin-top: 7px;
+  padding: 2px 8px;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.28em;
+  color: #10151b;
+  background: var(--accent);
+  border-radius: 1px;
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+  pointer-events: none;
+}
+
+#drift-flag.on {
+  opacity: 1;
+  transform: translateY(0);
+  animation: driftPulse 0.7s ease-out infinite;
+}
+
+@keyframes driftPulse {
+  0% { box-shadow: 0 0 0 0 rgba(240, 179, 76, 0.45); }
+  100% { box-shadow: 0 0 0 5px rgba(240, 179, 76, 0); }
+}
+
+/* ------------------------------------------------------------- FPS / toast */
+#fps-counter {
+  position: absolute;
+  top: 76px;
+  left: 18px;
+  z-index: 7;
+  font-size: 10px;
+  color: var(--accent-2);
+  background: rgba(0, 0, 0, 0.45);
+  padding: 2px 6px;
+}
+
+#toast {
+  position: absolute;
+  left: 50%;
+  bottom: 34px;
+  transform: translate(-50%, 10px);
+  z-index: 7;
+  padding: 8px 16px;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: #10151b;
+  background: var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
+}
+
+#toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* --------------------------------------------------------------- loading */
+#loading-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(circle at 50% 42%, #1d2c36 0%, #0c1218 58%, #080c10 100%);
+  transition: opacity 0.55s ease;
+}
+
+#loading-screen.fade-out {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#loading-screen.gone {
+  display: none;
+}
+
+.loading-inner {
+  width: min(420px, 80vw);
+  text-align: center;
+}
+
+.loading-logo {
+  font-size: 50px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  line-height: 0.9;
+  text-shadow: 5px 5px 0 rgba(0, 0, 0, 0.5);
+}
+
+.loading-logo span {
+  color: var(--accent);
+}
+
+.loading-sub {
+  margin-top: 8px;
+  font-size: 10px;
+  letter-spacing: 0.34em;
+  color: var(--ink-dim);
+  text-transform: uppercase;
+}
+
+.loading-bar-track {
+  margin: 34px auto 0;
+  width: 100%;
+  height: 7px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 1px;
+}
+
+.loading-bar {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent-2), var(--accent));
+  transition: width 0.12s linear;
+}
+
+.loading-status {
+  margin-top: 13px;
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: var(--ink);
+  min-height: 12px;
+}
+
+.loading-hint {
+  margin-top: 42px;
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  color: var(--ink-dim);
+  opacity: 0.65;
+}
+
+/* ------------------------------------------------------------ responsive */
+@media (max-width: 860px) {
+  #hud-top {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    gap: 10px;
+  }
+
+  .brand {
+    font-size: 21px;
+  }
+
+  .phase-tag {
+    font-size: 7px;
+  }
+
+  #location-chip {
+    min-width: 0;
+    padding: 7px 10px;
+  }
+
+  #location-name {
+    font-size: 12px;
+  }
+
+  .minimap-card {
+    width: 150px;
+  }
+
+  #minimap {
+    width: 134px;
+    height: 95px;
+  }
+
+  .minimap-foot {
+    display: none;
+  }
+
+  #controls-card {
+    width: 196px;
+    left: 10px;
+    bottom: 10px;
+    padding: 8px 10px;
+  }
+
+  .controls-help {
+    font-size: 8px;
+  }
+
+  #speedometer {
+    right: 10px;
+    bottom: 10px;
+    width: 130px;
+    padding: 8px 10px;
+  }
+
+  .speed-value {
+    font-size: 29px;
+  }
+
+  #district-banner {
+    top: 92px;
+  }
+
+  #district-banner-name {
+    font-size: 20px;
+  }
+}
+
+@media (max-width: 560px) {
+  .brand-block {
+    display: none;
+  }
+
+  .minimap-card {
+    display: none;
+  }
+
+  #controls-card {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------ Phase 4 HUD --- */
+.wanted-row,
+.cash-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid var(--panel-line);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+}
+
+.wanted-label,
+.cash-label {
+  font-size: 9px;
+  color: var(--ink-dim);
+}
+
+#wanted-stars {
+  font-size: 15px;
+  letter-spacing: 0.12em;
+  color: #8d938d;
+}
+
+#cash-value {
+  font-weight: 800;
+  color: #ffe28a;
+}
+
+#mission-card {
+  position: absolute;
+  left: 18px;
+  bottom: 152px;
+  z-index: 5;
+  width: 252px;
+  padding: 11px 13px 10px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-left: 3px solid #7ee08a;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+  pointer-events: none;
+  backdrop-filter: blur(3px);
+}
+
+.mission-title {
+  font-size: 9px;
+  letter-spacing: 0.3em;
+  color: #7ee08a;
+  margin-bottom: 6px;
+}
+
+#mission-status {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.35;
+}
+
+.mission-row {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+#mission-timer {
+  color: #ffe28a;
+}
+
+#mission-timer.urgent {
+  color: #ff7a66;
+}
+
+#mission-reward {
+  color: #7ee08a;
+}
+
+@media (max-width: 560px) {
+  #mission-card {
+    display: none;
+  }
+}
+
+/* --------------------------------------------------------------- speed bar --- */
+.speed-track {
+  margin-top: 6px;
+  height: 7px;
+  background: #141a20;
+  border: 1px solid var(--panel-line);
+  overflow: hidden;
+}
+
+#speed-fill {
+  height: 100%;
+  width: 0%;
+  background: #7ee08a;
+  transition: width 0.06s linear, background-color 0.25s linear;
+}
+
+/* --------------------------------------------------------------- nitro --- */
+.nitro-line {
+  margin-top: 8px;
+}
+
+.nitro-label {
+  font-size: 8px;
+  letter-spacing: 0.3em;
+  color: var(--ink-dim);
+}
+
+.nitro-track {
+  margin-top: 4px;
+  height: 8px;
+  background: #141a20;
+  border: 1px solid var(--panel-line);
+  overflow: hidden;
+}
+
+#nitro-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #2b6cff, #39d5ff);
+  transition: width 0.08s linear;
+}
+
+#nitro-fill.active {
+  background: linear-gradient(90deg, #ff9a3c, #ffd23c, #39d5ff);
+  box-shadow: 0 0 10px rgba(57, 213, 255, 0.8);
+}
+
+/* ------------------------------------------------------------ Phase 5 UI --- */
+[hidden] {
+  display: none !important;
+}
+
+#race-card {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  width: 250px;
+  padding: 10px 14px 9px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-top: 3px solid #39d5ff;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+  text-align: center;
+  pointer-events: none;
+  backdrop-filter: blur(3px);
+}
+
+.race-title {
+  font-size: 9px;
+  letter-spacing: 0.3em;
+  color: #39d5ff;
+  margin-bottom: 5px;
+}
+
+#race-status {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.race-row {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 5px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+#race-timer {
+  color: #ffe28a;
+}
+
+#race-best {
+  color: var(--ink-dim);
+  font-weight: 700;
+}
+
+#race-countdown {
+  position: absolute;
+  top: 38%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 6;
+  font-size: 110px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  color: #ffe28a;
+  text-shadow: 0 6px 0 rgba(0, 0, 0, 0.45), 0 0 34px rgba(255, 176, 92, 0.55);
+  pointer-events: none;
+}
+
+#main-menu,
+#pause-menu {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(ellipse at 70% 20%, rgba(255, 150, 80, 0.16), transparent 55%),
+    rgba(7, 10, 16, 0.72);
+  backdrop-filter: blur(2px);
+}
+
+.menu-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 34px 44px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+}
+
+.menu-logo {
+  font-size: 52px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  line-height: 0.9;
+  text-shadow: 4px 4px 0 rgba(0, 0, 0, 0.55);
+}
+
+.menu-logo span {
+  color: var(--accent);
+}
+
+.menu-sub {
+  font-size: 10px;
+  letter-spacing: 0.24em;
+  color: var(--ink-dim);
+  margin-top: -6px;
+}
+
+.menu-pause-title {
+  font-size: 34px;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  text-shadow: 3px 3px 0 rgba(0, 0, 0, 0.55);
+}
+
+.menu-btn {
+  min-width: 230px;
+  padding: 12px 22px;
+  font-family: var(--ui-font);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: #0b1016;
+  background: var(--accent);
+  border: none;
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+
+.menu-btn:hover {
+  background: #ffc06a;
+}
+
+.menu-btn.secondary {
+  background: #26323c;
+  color: var(--ink);
+  border: 1px solid var(--panel-line);
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.45);
+}
+
+.menu-btn.secondary:hover {
+  background: #33424f;
+}
+
+.menu-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ink-dim);
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
+.menu-cheat-hint {
+  margin-top: 4px;
+  font-style: italic;
+  color: #6f7a80;
+}
