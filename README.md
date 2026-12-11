@@ -29,12 +29,14 @@ python -m http.server 8130 --bind 127.0.0.1
 
 ## Screenshots
 
-| | |
-| --- | --- |
-| ![Beach](docs/screenshots/beach.jpg) | ![Night rain](docs/screenshots/night-rain.jpg) |
-| **Sunset Beach** — curved shoreline, boardwalk, surf and aircraft shadows | **Night rain** — wet roads, headlights, storm-dark sky |
-| ![Explosion](docs/screenshots/explosion.jpg) | |
-| **Detonation** — beat a car to 100 damage and it blows (splash + chain reactions) | |
+### Sunset Beach
+![Sunset Beach — curved shoreline, boardwalk, surf and aircraft shadows](docs/screenshots/beach.jpg)
+
+### Night rain
+![Night rain — wet roads, headlights, storm-dark sky](docs/screenshots/night-rain.jpg)
+
+### Detonation
+![Car explosion — beat a car to 100 damage and it blows, with splash and chain reactions](docs/screenshots/explosion.jpg)
 
 ## What's in the city
 
