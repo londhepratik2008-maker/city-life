@@ -9,6 +9,12 @@ import { VEHICLE_CATEGORIES } from './TrafficSpawnConfig.js';
  * registering as mission-critical (protected) so ordinary cleanup never
  * recycles it mid-incident. Traffic queues behind it via the normal
  * leader-following perception (Game passes its vehicles as extras).
+ *
+ * Resolution is natural, never a vanish: at expiry a repair phase runs
+ * (cones stay, damage/smoke clear over ~4s), then the car is handed back
+ * to civilian traffic — re-registered unprotected, repaired, and driving
+ * off in its lane — and is eventually recycled by the ordinary distance
+ * cleanup like any other traffic vehicle.
  */
 const INCIDENT_TYPES = [GROUND_TYPES.sedan_silver, GROUND_TYPES.taxi_yellow, GROUND_TYPES.van_white];
 
@@ -93,6 +99,8 @@ export class IncidentManager {
         vehicle,
         cones,
         tile: { x: lane.tx, y: lane.ty },
+        phase: 'blocking', // 'blocking' -> 'repairing' -> departed (handed to traffic)
+        repairT: 0,
         expiresAt: this._time + this.cfg.lifeMinSeconds + Math.random() * (this.cfg.lifeMaxSeconds - this.cfg.lifeMinSeconds),
       };
       this.incidents.push(incident);
@@ -110,17 +118,52 @@ export class IncidentManager {
     return null;
   }
 
+  /**
+   * Repair finished: clear the cones (incident leaves the list) and hand
+   * the car back to civilian traffic — repaired, unprotected, eager to
+   * pull away at a cautious speed. It then drives off in its lane under
+   * the normal simulation and is distance-recycled like any civilian.
+   */
+  _depart(inc) {
+    const v = inc.vehicle;
+    v.damage = 10;
+    v.state = 'cruise';
+    v.targetSpeed = (v.type?.maxSpeed ?? 90) * 0.55;
+    v.speed = 0;
+    v.throttle = 0;
+    v.brake = 0;
+    v.route = [];
+    v.routeIndex = 0;
+    v._turnPath = null;
+    v._initTargetTile(this.world);
+    if (this.population) {
+      this.population.register(v, {
+        category: VEHICLE_CATEGORIES.CIVILIAN,
+        protected: false,
+        state: 'active',
+      });
+    }
+    this.stats.cleared++;
+  }
+
   update(dt, player) {
     this._time += dt || 0;
-    // Expire finished incidents (tow-away): unregister + drop.
+    // Lifecycle: blocking -> (expiry) repairing -> departed (drives off).
     for (let i = this.incidents.length - 1; i >= 0; i--) {
       const inc = this.incidents[i];
-      if (this._time >= inc.expiresAt) {
-        if (this.population) this.population.unregister(inc.vehicle);
-        this.incidents.splice(i, 1);
-        const vi = this.vehicles.indexOf(inc.vehicle);
-        if (vi >= 0) this.vehicles.splice(vi, 1);
-        this.stats.cleared++;
+      if (inc.phase === 'repairing') {
+        inc.repairT -= dt;
+        // Damage (and smoke) clear over the repair window.
+        inc.vehicle.damage = Math.max(10, inc.vehicle.damage - dt * 25);
+        if (inc.repairT <= 0) {
+          this._depart(inc);
+          this.incidents.splice(i, 1);
+          const vi = this.vehicles.indexOf(inc.vehicle);
+          if (vi >= 0) this.vehicles.splice(vi, 1);
+        }
+      } else if (this._time >= inc.expiresAt) {
+        inc.phase = 'repairing';
+        inc.repairT = 4;
       }
     }
     if (player && this.incidents.length < this.cfg.maxIncidents && this._time >= this._nextAt) {

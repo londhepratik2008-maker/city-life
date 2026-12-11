@@ -16,7 +16,7 @@
       <header id="hud-top">
         <div class="brand-block">
           <div class="brand">CITY<span>LIFE</span></div>
-          <div class="phase-tag">PHASE 6 · TRAFFIC &amp; SKIES</div>
+          <div class="phase-tag">LIVING CITY · PEDESTRIANS &amp; NPCs</div>
         </div>
 
         <div id="location-chip" aria-live="polite">
@@ -91,6 +91,10 @@
 
       <div id="fps-counter" hidden>-- FPS</div>
 
+      <!-- F3 debug overlay. DOM (not canvas) so text stays crisp at any
+           browser zoom / display scaling and above the scanline overlay. -->
+      <div id="debug-panel" hidden></div>
+
       <div id="toast" role="status" aria-live="polite"></div>
 
       <div id="race-card" hidden>
@@ -110,6 +114,10 @@
           <div class="menu-sub">A top-down open world · sunset shift</div>
           <button id="start-btn" class="menu-btn">START ENGINE</button>
           <button id="sound-toggle-main" class="menu-btn secondary">SOUND: ON</button>
+          <div class="menu-map-block">
+            <div class="menu-map-title">CITY MAP</div>
+            <canvas id="menu-map" class="menu-map" width="320" height="224" aria-label="Map overview of the whole city"></canvas>
+          </div>
           <div class="menu-controls">
             <div><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> / arrows — drive</div>
             <div><span class="key wide">SPACE</span> handbrake (drift refills nitro)</div>
@@ -125,6 +133,10 @@
           <div class="menu-pause-title">PAUSED</div>
           <button id="resume-btn" class="menu-btn">RESUME</button>
           <button id="sound-toggle-pause" class="menu-btn secondary">SOUND: ON</button>
+          <div class="menu-map-block">
+            <div class="menu-map-title">CITY MAP</div>
+            <canvas id="pause-map" class="menu-map" width="320" height="224" aria-label="Map overview of the whole city"></canvas>
+          </div>
           <div class="menu-controls">
             <div>Deliveries pay cash · ramming traffic raises your wanted level</div>
             <div><span class="key wide">SHIFT</span> nitro · <span class="key">T</span> time trial · <span class="key">R</span> reset car</div>

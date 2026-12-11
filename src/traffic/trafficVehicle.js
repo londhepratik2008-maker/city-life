@@ -99,6 +99,7 @@ export class TrafficVehicle {
     this._recoveryCooldown = 0;
     this._offRoadTimer = 0;
     this._tilesSinceDecision = 0; // decision cooldown (tiles) — prevents re-deciding inside one junction; 0 at spawn so a fresh car never turns on its first tile
+    this._turnPath = null; // {apex, exit, phase, entry, exitVec} direct lane-to-lane turn connection at L-junctions
     this._wpAge = 0; // seconds chasing the current waypoint (spin watchdog)
     this.turnCount = 0; // diagnostic: heading changes (used by tests/telemetry)
 
@@ -159,6 +160,7 @@ export class TrafficVehicle {
     this._recoveryCooldown = 0;
     this._offRoadTimer = 0;
     this._tilesSinceDecision = 0;
+    this._turnPath = null;
     this._wpAge = 0;
     this.turnCount = 0;
 
@@ -268,6 +270,46 @@ export class TrafficVehicle {
     return {
       x: (t.x + 0.5) * ts + r.x * LANE_OFFSET,
       y: (t.y + 0.5) * ts + r.y * LANE_OFFSET,
+    };
+  }
+
+  /**
+   * Direct lane-to-lane turn connection for a 90° heading change inside a
+   * generated intersection rect. Returns { apex, exit } pixel points:
+   *  - apex: entry-lane × exit-lane intersection tile centre (the single
+   *    corner point both lanes share — LHT: exit lane is the rect-edge
+   *    column/row on the exit heading's left side);
+   *  - exit: 2 tiles past the apex along the exit heading, inside the
+   *    exit lane (the outgoing lane's entry point).
+   * Steering apex → exit is one smooth curve staying in-lane throughout.
+   * Returns null for parallel/reverse changes or outside any rect (those
+   * keep the plain tile-waypoint behaviour). The car is on the entry lane
+   * at `arrived`, so the entry-lane coordinate comes from that tile.
+   */
+  _rectTurnPoints(world, arrived, entryHi, exitHi) {
+    const entryVec = HEADING_VEC[entryHi];
+    const exitVec = HEADING_VEC[exitHi];
+    // Perpendicular only (no straight-through, no U-turn loops).
+    if (entryVec.x * exitVec.x + entryVec.y * exitVec.y !== 0) return null;
+    if (!Array.isArray(world.intersections)) return null;
+    const rect = world.intersections.find((r) =>
+      arrived.x >= r.x && arrived.x < r.x + r.w && arrived.y >= r.y && arrived.y < r.y + r.h);
+    if (!rect) return null;
+    const ts = world.tileSize;
+    let apexTx;
+    let apexTy;
+    if (entryVec.y === 0) {
+      // Horizontal entry: exit lane is a column (S = eastmost, N = westmost).
+      apexTx = exitHi === 2 ? rect.x + rect.w - 1 : rect.x;
+      apexTy = arrived.y; // target tiles are {x, y}
+    } else {
+      // Vertical entry: exit lane is a row (E = northmost, W = southmost).
+      apexTy = exitHi === 1 ? rect.y : rect.y + rect.h - 1;
+      apexTx = arrived.x;
+    }
+    return {
+      apex: { x: (apexTx + 0.5) * ts, y: (apexTy + 0.5) * ts },
+      exit: { x: (apexTx + exitVec.x * 2 + 0.5) * ts, y: (apexTy + exitVec.y * 2 + 0.5) * ts },
     };
   }
 
@@ -581,8 +623,39 @@ export class TrafficVehicle {
         const mayDecide =
           this._tilesSinceDecision >= 3 && this.isDecisionTile(world, arrived.x, arrived.y);
         if (mustDecide || mayDecide) {
-          const nextHi = this.chooseNextHeading(world, arrived.x, arrived.y);
-          if (nextHi !== this.headingIndex) {
+          const oldHi = this.headingIndex;
+          let nextHi = this.chooseNextHeading(world, arrived.x, arrived.y);
+          this._turnPath = null;
+          if (nextHi !== oldHi) {
+            // Direct lane-to-lane turn connection (90° changes in a rect):
+            // steer entry lane -> lane-intersection apex -> exit lane entry
+            // as ONE curve, in-lane throughout, no far-corner sub-nodes.
+            const tp = this._rectTurnPoints(world, arrived, oldHi, nextHi);
+            if (tp) {
+              const entryVec = HEADING_VEC[oldHi];
+              const apexAheadPx = (tp.apex.x - this.x) * entryVec.x + (tp.apex.y - this.y) * entryVec.y;
+              if (apexAheadPx < -6) {
+                // LATE decision: the lane-intersection apex is already
+                // behind the car. Turning here heads down the wrong-lane
+                // column first, then cuts back across (stair-step zig-zag).
+                // If straight-through is available, miss the turn cleanly
+                // and take it at the next junction instead. If the road
+                // ends straight ahead (mustDecide), connect directly to
+                // the exit-lane entry point — still one curve, in-lane.
+                if (straightOk) {
+                  nextHi = oldHi;
+                } else {
+                  this._turnPath = { ...tp, phase: 'exit', entry: { ...entryVec }, exitVec: { ...HEADING_VEC[nextHi] } };
+                }
+              } else if (this.halfLength <= 23) {
+                // Apex ahead: one clean turn path. Long vehicles (hl>23)
+                // skip this — tight apex rotation sweeps their rear over
+                // the inside pavement; their wider baseline arc is proven.
+                this._turnPath = { ...tp, phase: 'apex', entry: { ...entryVec }, exitVec: { ...HEADING_VEC[nextHi] } };
+              }
+            }
+          }
+          if (nextHi !== oldHi) {
             this.turnCount += 1;
           }
           this.headingIndex = nextHi;
@@ -598,16 +671,45 @@ export class TrafficVehicle {
     }
 
     /* ---- steering ------------------------------------------------------ */
+    // Direct lane-to-lane turn connection (see decision block): while a
+    // _turnPath is active it replaces the tile waypoint entirely — apex
+    // first (when ahead), then the exit-lane entry point — one smooth
+    // curve, in-lane throughout, no far-corner/wrong-lane sub-nodes.
+    if (usingRoute && this._turnPath) this._turnPath = null;
+    if (!usingRoute && this._turnPath) {
+      const tp = this._turnPath;
+      if (tp.phase === 'apex') {
+        const dApex = Math.hypot(tp.apex.x - this.x, tp.apex.y - this.y);
+        const passedApex = (tp.apex.x - this.x) * tp.entry.x + (tp.apex.y - this.y) * tp.entry.y < 0;
+        if (dApex < 10 || passedApex) tp.phase = 'exit';
+        else wp = { x: tp.apex.x, y: tp.apex.y };
+      }
+      if (tp.phase === 'exit') {
+        const dExit = Math.hypot(tp.exit.x - this.x, tp.exit.y - this.y);
+        const passedExit = (tp.exit.x - this.x) * tp.exitVec.x + (tp.exit.y - this.y) * tp.exitVec.y < 0;
+        // Lateral distance to the exit lane line: don't hand back to tile
+        // nav while still displaced sideways from the exit lane (that
+        // re-aims at a stale lane point behind the car and loops back).
+        const lateralExit = Math.abs(
+          (tp.exit.x - this.x) * tp.exitVec.y - (tp.exit.y - this.y) * tp.exitVec.x);
+        if (dExit < 12 || (passedExit && lateralExit < 24)) this._turnPath = null;
+        else wp = { x: tp.exit.x, y: tp.exit.y };
+      }
+    }
     // Aim a little beyond the tile waypoint along the current heading
     // (when the road continues that way) so the car tracks smoothly and
     // doesn't overshoot/loop when the target passes abeam during a turn.
-    if (!usingRoute && this.targetTile) {
+    // Skipped while a turn connection is active (extending past its aim
+    // point re-widens the turn).
+    if (!usingRoute && !this._turnPath && this.targetTile) {
       const hvL = HEADING_VEC[this.headingIndex];
       if (this.isRoadTile(world, this.targetTile.x + hvL.x, this.targetTile.y + hvL.y)) {
-        // Longer lookahead right after a heading change widens the turn
-        // arc (pure-pursuit): sweeping corners over the pavement outside
-        // the junction was measured map-wide for long vehicles.
-        const look = this._tilesSinceDecision < 3 ? 34 : 14;
+        // Post-heading-change lookahead was 34px: with the aim point that
+        // far past the corner tile, pure-pursuit cuts a wide diagonal arc
+        // across the junction (the "huge turn" for a simple 90°). 14px —
+        // the same as straight driving — keeps the arc tight to the lane
+        // corner; the spin watchdog (wpExpired) still guards looping.
+        const look = 14;
         wp = { x: wp.x + hvL.x * look, y: wp.y + hvL.y * look };
       }
     }

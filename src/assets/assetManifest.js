@@ -60,6 +60,20 @@ const vehicleMap = (names, prefix) =>
     names.map((name) => [`${prefix}${name}`, `ASSETS/sprites/vehicles/${name}.png`]),
   );
 
+/* ------------------------------------------- Phase 6 character sheets */
+// Sliced by tools/slice-character-sheets.py from the supplied player/NPC
+// JPG sheets: 192x256 PNGs, 4 walk frames x 4 directions (down, left,
+// right, up), 48x64 cells. Player (1) + NPC appearances (36).
+const CHARACTER_MAP = {
+  char_player: 'ASSETS/sprites/characters/player.png',
+  ...Object.fromEntries(
+    Array.from({ length: 36 }, (_, i) => {
+      const id = `char_npc_${String(i).padStart(2, '0')}`;
+      return [id, `ASSETS/sprites/characters/npc_${String(i).padStart(2, '0')}.png`];
+    }),
+  ),
+};
+
 export const ASSET_MANIFEST = {
   textures: {
     stone: textureSet('stone'),
@@ -75,19 +89,14 @@ export const ASSET_MANIFEST = {
   sprites: {
     playerCar: 'ASSETS/sprites/player_car.png',
     palms: ['ASSETS/sprites/palm_a.png', 'ASSETS/sprites/palm_b.png'],
-    cars: [
-      'ASSETS/sprites/car_blue.png',
-      'ASSETS/sprites/car_teal.png',
-      'ASSETS/sprites/car_yellow.png',
-      'ASSETS/sprites/car_white.png',
-      'ASSETS/sprites/car_gray.png',
-    ],
-    truck: 'ASSETS/sprites/truck.png',
-    boat: 'ASSETS/sprites/boat.png',
+    // Legacy generic cars/truck/boat sprites were loaded every startup but
+    // never drawn (superseded by the Phase 6 vehicle pack) — removed from
+    // the manifest in Phase 6.1; files remain in ASSETS/sprites/.
     beach: 'ASSETS/beach/spr_Beach.png',
     tree: treeSet(),
     ...vehicleMap(GROUND_SPRITES, 'veh_'),
     ...vehicleMap(AIR_SPRITES, 'air_'),
+    ...CHARACTER_MAP,
   },
 };
 

@@ -46,11 +46,39 @@ export class HUD {
     this.missionReward = document.getElementById('mission-reward');
     this.nitroFill = document.getElementById('nitro-fill');
     this.minimap = document.getElementById('minimap');
-    this.mmCtx = this.minimap ? this.minimap.getContext('2d') : null;
+    // Backing store MUST match world size (1px per tile, like the base
+    // canvas). It was left at the HTML default 208x148, so the 320x224
+    // world was cropped to its northwest corner and blips east/south of
+    // the city fell off-canvas. CSS scales it down to the card size.
+    if (this.minimap) {
+      this.minimap.width = world.width;
+      this.minimap.height = world.height;
+    }
+    this.mmCtx = this.minimap && typeof this.minimap.getContext === 'function'
+      ? this.minimap.getContext('2d') : null;
 
     this.minimapBase = world.minimap;
     if (this.mmCtx) {
       this.mmCtx.imageSmoothingEnabled = false;
+    }
+
+    // Menu map overviews (main + pause): static full-city render from the
+    // same base canvas, with a spawn marker.
+    for (const id of ['menu-map', 'pause-map']) {
+      const c = document.getElementById(id);
+      if (!c || !this.minimapBase || typeof c.getContext !== 'function') continue;
+      c.width = world.width;
+      c.height = world.height;
+      const cx = c.getContext('2d');
+      cx.imageSmoothingEnabled = false;
+      cx.drawImage(this.minimapBase, 0, 0);
+      const sx = Math.round(world.spawn.x / world.tileSize);
+      const sy = Math.round(world.spawn.y / world.tileSize);
+      cx.fillStyle = '#ffe28a';
+      cx.fillRect(sx - 1, sy - 1, 3, 3);
+      cx.strokeStyle = '#1a1f24';
+      cx.lineWidth = 1;
+      cx.strokeRect(sx - 1.5, sy - 1.5, 3, 3);
     }
 
     this.lastLocationKey = null;

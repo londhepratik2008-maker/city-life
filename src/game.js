@@ -41,7 +41,7 @@ export class Game {
     // Centralized vehicle population registry shared by civilian traffic,
     // police and aircraft (separate counters, protected pursuit vehicles).
     this.population = new VehiclePopulationManager();
-    this.pedestrians = new PedestrianManager(this.world);
+    this.pedestrians = new PedestrianManager(this.world, { max: 56 }); // buffed from 42 after Phase 6.1 perf headroom
     this.incidents = new IncidentManager(this.world, this.population);
     this.playerDamage = 0; // 0..100, smoke only (never disables the player)
     this.traffic = new TrafficManager(this.world, this.assets, { population: this.population });
@@ -101,6 +101,8 @@ export class Game {
     this.frameMs = 16;
     this.fps = 60;
     this._raf = 0;
+    this._fallbackTimer = 0;
+    this._schedToken = 0;
     this._resizeQueued = false;
 
     this._frame = this._frame.bind(this);
@@ -118,12 +120,38 @@ export class Game {
     document.addEventListener('visibilitychange', this._onVisibility);
     this.resize();
     this.lastTime = performance.now();
-    this._raf = requestAnimationFrame(this._frame);
+    this._scheduleNext();
+  }
+
+  /**
+   * Frame scheduling with a timer fallback (Phase 6.1 perf): some hosts
+   * (unfocused/occluded embedded webviews) throttle requestAnimationFrame
+   * to ~10Hz while the page is visible, even though simulation and
+   * rendering cost only a few ms per frame. Whichever of rAF / an 18ms
+   * timer fires first runs the frame; the loser is invalidated by token
+   * (measured: ~34fps at 24ms in the throttled embedded browser).
+   * With a healthy vsync the timer never wins and behaviour is unchanged.
+   */
+  _scheduleNext() {
+    if (!this.running) return;
+    const token = ++this._schedToken;
+    this._raf = requestAnimationFrame((t) => {
+      if (token !== this._schedToken || !this.running) return;
+      clearTimeout(this._fallbackTimer);
+      this._frame(t);
+    });
+    this._fallbackTimer = setTimeout(() => {
+      if (token !== this._schedToken || !this.running || document.hidden) return;
+      cancelAnimationFrame(this._raf);
+      this._frame(performance.now());
+    }, 18);
   }
 
   stop() {
     this.running = false;
+    this._schedToken++;
     cancelAnimationFrame(this._raf);
+    clearTimeout(this._fallbackTimer);
     this.input.detach();
     window.removeEventListener('resize', this._onResize);
     document.removeEventListener('visibilitychange', this._onVisibility);
@@ -152,7 +180,6 @@ export class Game {
 
   _frame(now) {
     if (!this.running) return;
-    this._raf = requestAnimationFrame(this._frame);
 
     const rawDt = (now - this.lastTime) / 1000;
     this.lastTime = now;
@@ -198,8 +225,18 @@ export class Game {
         ...this.traffic.vehicles,
         ...this.police.vehicles,
         ...(this.responseDirector ? this.responseDirector.militaryGroundVehicles : []),
+        ...this.incidents.vehicles,
         this.player,
-      ]);
+      ], {
+        // Phase 6 NPC context: existing clock (no second time system),
+        // wanted heat for chase reactions, player speed for conversations.
+        hour: this.traffic.clock ? this.traffic.clock.hour : 12,
+        wantedLevel: this.wanted.level,
+        playerSpeed: Math.abs(this.player.speed || 0),
+        playerOnFoot: false, // Phase 7 will flip this when driving ends
+        lights: this.traffic.simulation ? this.traffic.simulation.lights : null,
+        simTime: this.traffic.simulation ? this.traffic.simulation.simTime : 0,
+      });
       this.police.update(dt, this.player, this.wanted, this.traffic.vehicles);
       this.responseDirector.update(dt, {
         player: this.player,
@@ -263,8 +300,13 @@ export class Game {
 
     // Development overlay (F3): spawn radii + population diagnostics.
     if (this.showFps && this.traffic) this._drawSpawnDebug();
+    else {
+      const panel = this._debugPanel || (this._debugPanel = document.getElementById('debug-panel'));
+      if (panel) panel.hidden = true;
+    }
 
     this.input.endFrame();
+    this._scheduleNext();
   }
 
   /** Unified population dashboard snapshot (Phase 5 §1). */
@@ -433,14 +475,19 @@ export class Game {
       `spawn/min=${dash.spawnRatePerMin} rej%=${dash.rejectionRate} waiting=${dash.waitingForInsertion} atRed=${dash.waitingAtRed} approaching=${dash.approachingIntersections} stuck=${dash.stuckVehicles}`,
       `budget gnd=${dash.responseBudget?.policeGround ?? 0} heli=${dash.responseBudget?.policeHeli ?? 0} milG=${dash.responseBudget?.militaryGround ?? 0} milH=${dash.responseBudget?.militaryHeli ?? 0} active=${JSON.stringify(dash.responseCounts || {})}`,
     ];
-    ctx.font = '12px monospace';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 16;
-    ctx.fillStyle = 'rgba(10,14,18,0.78)';
-    ctx.fillRect(10, 108, w, lines.length * 16 + 10);
-    ctx.fillStyle = '#b8ffce';
-    lines.forEach((line, i) => ctx.fillText(line, 18, 108 + 18 + i * 16));
+    // Text goes to a DOM panel, NOT the canvas: canvas text sits under the
+    // scanline/vignette overlay and gets nearest-neighbour resampled by
+    // `image-rendering: pixelated` at fractional display scaling (125% etc.),
+    // which smears it in a fullscreen browser. DOM text is crisp everywhere.
+    const panel = this._debugPanel || (this._debugPanel = document.getElementById('debug-panel'));
+    if (panel) {
+      panel.hidden = false;
+      const text = lines.join('\n');
+      if (panel._lastText !== text) {
+        panel.textContent = text;
+        panel._lastText = text;
+      }
+    }
   }
 
   /**

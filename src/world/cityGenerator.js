@@ -266,27 +266,28 @@ export function generateCity({ width, height, seed = CONFIG.seed } = {}) {
     }
   }
 
-  // Map-edge corner chamfers: diagonal asphalt tiles outside the four
-  // ring corners so long vehicles turning at the city corners have road
-  // to swing over instead of clipping the grass verge (Phase 5 fix).
-  {
-    const ex = eastX + 3; // one tile east of the east ring
-    const sy = southRoadY + 3; // one tile south of the waterfront road
-    const chamfer = [
-      [3, 6], [3, 7], [4, 6],
-      [ex, 6], [ex - 1, 6], [ex, 7],
-      [3, sy], [3, sy - 1], [4, sy],
-      [ex, sy], [ex - 1, sy], [ex, sy - 1],
-    ];
-    for (const [cx, cy] of chamfer) setTile(cx, cy, TileType.ROAD, rng.int(0, 3));
-  }
+  // NOTE: no corner chamfer/overshoot tiles past the four ring L-corners.
+  // Road tiles end strictly at the outer boundary of each intersecting
+  // road, so the sidewalk forms a clean square L-corner (below) and turn
+  // waypoints (RoadGraph nodes, intersection rects — both derived from
+  // these tiles) stay inside the 90° lanes instead of cutting the corner.
 
   /* --------------------------------------------------------- sidewalks --- */
-  for (let y = 1; y < height - 1; y++) {
-    for (let x = 1; x < width - 1; x++) {
-      const i = index(x, y);
-      const type = terrain[i];
-      if (
+  // Two-pass flush perimeter of the COMBINED road footprint:
+  //  pass 1 — orthogonal road neighbour only. (The old 8-neighbour test also
+  //           converted diagonal-only tiles, a stepped overhang at T caps /
+  //           convex corners instead of a continuous straight road edge.
+  //           Concave inner-corner tiles at a T qualify here: road on two
+  //           orthogonal sides, so pavement wraps the corner flush.)
+  //  pass 2 — square corner fill: a diagonal-only tile that sits in the
+  //           notch of a convex road corner (road diagonally, sidewalk on
+  //           both bridging orthogonal sides) completes the frame, so the
+  //           outer sidewalk is a clean continuous 90° L at ring corners
+  //           instead of a grass nick. Grass fills everything outside.
+  {
+    const sidewalkEligible = (x, y) => {
+      const type = terrain[index(x, y)];
+      return !(
         type === TileType.ROAD ||
         type === TileType.WATER ||
         type === TileType.SAND ||
@@ -296,20 +297,45 @@ export function generateCity({ width, height, seed = CONFIG.seed } = {}) {
         type === TileType.SIDEWALK ||
         type === TileType.PLAZA ||
         type === TileType.BUILDING
-      ) {
-        continue;
-      }
-      let touchesRoad = false;
-      for (let dy = -1; dy <= 1 && !touchesRoad; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          if (!dx && !dy) continue;
+      );
+    };
+    const sidewalkMark = new Uint8Array(size);
+    // Pass 1: orthogonal perimeter.
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 1; x < width - 1; x++) {
+        if (!sidewalkEligible(x, y)) continue;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
           if (isRoad(x + dx, y + dy)) {
-            touchesRoad = true;
+            sidewalkMark[index(x, y)] = 1;
             break;
           }
         }
       }
-      if (touchesRoad) {
+    }
+    // Pass 2: convex-corner fills, from the pass-1 marks only (no chaining
+    // along diagonals, or the old stepped overhang would creep back).
+    const pass1 = sidewalkMark.slice();
+    const bridged = (x, y) => isRoad(x, y) || pass1[index(x, y)] === 1;
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 1; x < width - 1; x++) {
+        const i = index(x, y);
+        if (pass1[i] || !sidewalkEligible(x, y)) continue;
+        for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+          if (
+            isRoad(x + dx, y + dy) &&
+            bridged(x + dx, y) &&
+            bridged(x, y + dy)
+          ) {
+            sidewalkMark[i] = 1;
+            break;
+          }
+        }
+      }
+    }
+    for (let y = 1; y < height - 1; y++) {
+      for (let x = 1; x < width - 1; x++) {
+        const i = index(x, y);
+        if (!sidewalkMark[i]) continue;
         terrain[i] = TileType.SIDEWALK;
         variant[i] = rng.int(0, 1);
       }
@@ -1167,9 +1193,42 @@ export function generateCity({ width, height, seed = CONFIG.seed } = {}) {
   for (const [sx, sy] of [[98, 40], [108, 40], [60, 84], [130, 84]]) {
     const tx = X(sx);
     const ty = Y(sy);
-    let placed = tryStreetProp(tx, ty, 'sign', { anchor: 'base', label: 'POLICE', variant: 2, scale: 1.15 })
-      ? { x: tx, y: ty }
-      : findSidewalkNear(tx, ty, 8);
+    // Anchors must sit within 2 tiles of a road (response vehicles spawn
+    // there). Guaranteed explicitly instead of relying on the reference
+    // tile / nearest sidewalk luck, which drifted when the sidewalk pass
+    // changed its RNG consumption.
+    const nearRoad2 = (x, y) => {
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          if (isRoad(x + dx, y + dy)) return true;
+        }
+      }
+      return false;
+    };
+    let placed = null;
+    if (nearRoad2(tx, ty) && tryStreetProp(tx, ty, 'sign', { anchor: 'base', label: 'POLICE', variant: 2, scale: 1.15 })) {
+      placed = { x: tx, y: ty };
+    } else {
+      placed = findSidewalkNear(tx, ty, 8);
+    }
+    if (placed && !nearRoad2(placed.x, placed.y)) {
+      // Nearest true sidewalk tile (road-adjacent by the perimeter rule).
+      let found = null;
+      for (let r = 0; r <= 12 && !found; r++) {
+        for (let dy = -r; dy <= r && !found; dy++) {
+          for (let dx = -r; dx <= r; dx++) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+            const px = tx + dx, py = ty + dy;
+            if (!inBounds(px, py)) continue;
+            if (terrain[index(px, py)] === TileType.SIDEWALK && !propTiles.has(propKey(px, py))) {
+              found = { x: px, y: py };
+              break;
+            }
+          }
+        }
+      }
+      if (found) placed = found;
+    }
     if (placed) {
       if (!props.some((p) => p.type === 'sign' && p.label === 'POLICE' && p.tx === placed.x && p.ty === placed.y)) {
         addProp(placed.x, placed.y, 'sign', { anchor: 'base', label: 'POLICE', variant: 2, scale: 1.15 });
@@ -1281,16 +1340,16 @@ export function generateCity({ width, height, seed = CONFIG.seed } = {}) {
   minimap.height = height;
   const mctx = minimap.getContext('2d');
   const minimapPalette = {
-    [TileType.GRASS]: '#527a45',
-    [TileType.SAND]: '#c7ae77',
-    [TileType.WATER]: '#2f6488',
-    [TileType.ROAD]: '#383b42',
-    [TileType.SIDEWALK]: '#84867c',
-    [TileType.PLAZA]: '#6d6f68',
+    [TileType.GRASS]: '#4d7a40',
+    [TileType.SAND]: '#c9b078',
+    [TileType.WATER]: '#2e6b9e',
+    [TileType.ROAD]: '#484d55',
+    [TileType.SIDEWALK]: '#8f8c81',
+    [TileType.PLAZA]: '#74776f',
     [TileType.DIRT]: '#7b5b3c',
     [TileType.WOOD]: '#6b4a30',
     [TileType.PARK_PATH]: '#9a8561',
-    [TileType.PARKING]: '#4a4d51',
+    [TileType.PARKING]: '#5b6066',
     [TileType.BUILDING]: '#b7a98d',
     [TileType.FIELD]: '#3e6a33',
   };
@@ -1305,6 +1364,11 @@ export function generateCity({ width, height, seed = CONFIG.seed } = {}) {
     const palette = palettes[b.paletteIndex];
     mctx.fillStyle = palette.roof;
     mctx.fillRect(b.x, b.y, b.w, b.h);
+  }
+  // Police station anchors (also drawn into the menu map overviews).
+  mctx.fillStyle = '#7cc4ff';
+  for (const s of policeStations) {
+    mctx.fillRect(Math.round(s.x / 32) - 1, Math.round(s.y / 32) - 1, 3, 3);
   }
 
   /* ----------------------------------------------------------- accessors --- */

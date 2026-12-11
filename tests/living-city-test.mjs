@@ -317,6 +317,9 @@ let perfSteps = 0;
   const trafficStub = [];
   let walkSamples = 0;
   let walkOk = 0;
+  let travelSamples = 0;
+  let travelRoad = 0;
+  let solidBad = 0;
   for (let i = 0; i < 60 * 25; i++) {
     trafficStub.length = 0;
     if (i % 120 === 0) {
@@ -325,14 +328,28 @@ let perfSteps = 0;
     pm.update(1 / 60, player, trafficStub);
     if (i % 30 === 0) {
       for (const ped of pm.active) {
-        walkSamples++;
+        // Phase 6/6.1: CROSSING peds are on road on purpose; TRAVELLING /
+        // RETURNING peds may briefly use A* road-crossing tiles between
+        // sidewalk islands (cost 8 vs 1). Everyone else must stay off-road
+        // and nobody may ever be on a solid tile.
         const t = world.tileAt(Math.floor(ped.x / ts), Math.floor(ped.y / ts));
-        if (t !== TileType.ROAD && !world.isSolidAtPixel(ped.x, ped.y)) walkOk++;
+        const solid = world.isSolidAtPixel(ped.x, ped.y);
+        if (solid) solidBad++; // absolute: no ped in any state on a solid tile
+        if (ped.state === 'crossing' || ped.state === 'reacting') continue;
+        if (ped.state === 'travelling' || ped.state === 'returning') {
+          travelSamples++;
+          if (t === TileType.ROAD) travelRoad++;
+        } else {
+          walkSamples++;
+          if (t !== TileType.ROAD && !solid) walkOk++;
+        }
       }
     }
   }
-  check('pedestrians: population forms and stays off roads', pm.count >= 12 && (walkSamples === 0 || walkOk / walkSamples > 0.97),
-    `count=${pm.count} walkable=${walkOk}/${walkSamples}`);
+  const travelRoadOk = travelSamples === 0 || travelRoad / travelSamples < 0.2;
+  check('pedestrians: population forms and stays off roads',
+    pm.count >= 12 && solidBad === 0 && (walkSamples === 0 || walkOk / walkSamples > 0.97) && travelRoadOk,
+    `count=${pm.count} walkable=${walkOk}/${walkSamples} travelRoad=${travelRoad}/${travelSamples} solid=${solidBad}`);
 }
 
 /* ---- damage model ---- */
@@ -374,7 +391,19 @@ let perfSteps = 0;
   check('incidents: wreck sits on road lane', tile === TileType.ROAD);
   inc.expiresAt = -1;
   im.update(0.1, player);
-  check('incidents: expiry clears and unregisters', im.incidents.length === 0 && population.count('missionCritical') === 0);
+  const repairing = im.incidents.length === 1 && inc.phase === 'repairing';
+  // Run the repair window out: the car must depart naturally — repaired,
+  // re-registered as a civilian, and actually drive off — never vanish.
+  const departX = inc.vehicle.x;
+  const departY = inc.vehicle.y;
+  for (let i = 0; i < 24 && im.incidents.length > 0; i++) im.update(0.25, player);
+  for (let i = 0; i < 60; i++) inc.vehicle.update(1 / 60, world, -1);
+  const droveOff = Math.hypot(inc.vehicle.x - departX, inc.vehicle.y - departY) > 3;
+  check('incidents: repair phase then drives off as civilian (no despawn)',
+    repairing && im.incidents.length === 0 && population.count('missionCritical') === 0 &&
+    population.count('civilian') === 1 && !population.isProtected(inc.vehicle) &&
+    inc.vehicle.damage < 100 && inc.vehicle.targetSpeed > 0 && droveOff,
+    `repairing=${repairing} civ=${population.count('civilian')} dmg=${inc.vehicle.damage} droveOff=${droveOff}`);
 }
 
 /* ---- police stations ---- */

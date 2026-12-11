@@ -381,6 +381,35 @@ Per-model physics lives in `src/traffic/vehicleCatalog.js`, e.g. supercar
 `mass 0.82`, `maxSpeed 140`, `acceleration 325`, `brake 590`, `turnRate 3.5`;
 truck `mass 2.6`, `maxSpeed 70`, `acceleration 110`, `brake 380`, `turnRate 2.0`.
 
+## Pedestrians & NPCs (World Completion Phase 6)
+
+- **Real character sprites**: the supplied player/NPC JPG sheets are sliced
+  into transparent 192×256 PNG sprite sheets (4 walk frames × 4 directions)
+  by `tools/slice-character-sheets.py` into `ASSETS/sprites/characters/`
+  (1 player + 36 NPC appearances), registered in the asset manifest as
+  `char_player` / `char_npc_00..35`. Re-run the slicer if source art changes.
+- **Identities** (`src/npcs/NpcCatalog.js`): every NPC has an appearance,
+  name, role and personality traits (friendliness / caution / boldness).
+- **Behaviour states** in `PedestrianManager`: walking, standing, waiting,
+  crossing (curb-to-curb, vehicle-checked — the only time a ped is on road
+  tiles), talking (ambient speech bubbles near a stopped player car),
+  travelling (routine trips), reacting (sidesteps threats, hurries past
+  police chases) and returning home at night. NPCs also pause to look at
+  fresh wrecks.
+- **Daily routines** run on the existing clock (no second time system):
+  morning commute, daytime work/leisure by district, evening entertainment,
+  `home` at night. Trips use bounded A* over sidewalk tiles (road tiles
+  cost 8× so streets are crossed only between sidewalk islands), and
+  curb crossings at signalized junctions additionally wait for the walk
+  phase of `TrafficLightManager`. Roles for all 36 appearances are
+  identified from `total_npc.jpg`; conversation lines go through a
+  pluggable provider seam (`setConversationProvider`) with local lines as
+  fallback, and NPCs also chat with an on-foot player (Phase 7).
+- **Memory**: each NPC remembers home/work anchors, being threatened,
+  conversations had, and wrecks noticed.
+- **Population** is shaped by district + hour (`pedDensityFactor`), same
+  rhythm as traffic: entertainment peaks in the evening, nights empty out.
+
 ## Debug API
 
 When the game is running, `window.CITYLIFE` exposes:
@@ -458,8 +487,10 @@ chase; aircraft visible most of the time with shadows and rotor blur.
   ring corners have chamfered asphalt to absorb most of it.
 - Time of day shapes population and a visual day/night grade only —
   no dynamic lighting/shadows overhaul, no headlights.
-- Pedestrians walk sidewalk/plaza/park/boardwalk tiles and sidestep
-  vehicles; they do not cross roads or react beyond fleeing.
+- Pedestrians use sprite characters with identities/routines (Phase 6);
+  crossings happen only at curb tiles and pause for traffic. NPCs do not
+  yet converse with an on-foot player (Phase 7) and lines are local data,
+  not an AI service.
 - Parked cars and small props are decorative; water, buildings and large props
   block the car.
 - Skid marks are suppressed off-road; no dust variant yet.

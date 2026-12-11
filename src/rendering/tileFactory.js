@@ -200,8 +200,9 @@ export class TileFactory {
 
     const shoreAt = (px) => this.shoreYAt(px) - top;
 
-    // Faint wind ripples across the dry sand.
-    ctx.strokeStyle = 'rgba(209, 187, 147, 0.18)';
+    // Faint wind ripples across the dry sand (kept very subtle — at full
+    // strength they read as seam lines across the beach).
+    ctx.strokeStyle = 'rgba(209, 187, 147, 0.09)';
     ctx.lineWidth = 1;
     for (const distance of [72, 112, 156, 205]) {
       const path = new Path2D();
@@ -227,19 +228,25 @@ export class TileFactory {
       return path;
     };
 
-    // Pebble line then wet sand, both following the coastline.
+    // Pebble line then wet sand, both following the coastline. Bands
+    // OVERLAP their successor by 4px (drawn later = covered): adjacent
+    // fills sharing an exact fractional edge leave hairline gaps where
+    // anti-aliased coverage on both sides sums to <1 (white slivers).
+    // Using 4px overlap ensures solid coverage even with anti-aliasing.
     ctx.fillStyle = pebblePattern;
-    ctx.fill(band(-42, -25));
+    ctx.fill(band(-44, -21));
 
     // Soften the hard material joins with a little dry sand.
     ctx.globalAlpha = 0.5;
     ctx.fillStyle = sandPattern;
-    ctx.fill(band(-46, -39));
-    ctx.fill(band(-27, -23));
+    ctx.fill(band(-48, -37));
+    ctx.fill(band(-29, -21));
     ctx.globalAlpha = 1;
 
+    // Wet sand extends 4px under the shoreline, overlapping the water
+    // edge so anti-aliasing never leaves a white gap between terrain layers.
     ctx.fillStyle = wetPattern;
-    ctx.fill(band(-25, -1));
+    ctx.fill(band(-27, 4)); // bleeds 4px under the water bands drawn next
 
     // A scatter of loose pebbles above the main line.
     const grit = new RNG(0x5eab1);
@@ -286,7 +293,10 @@ export class TileFactory {
     ];
     for (let i = 1; i < depths.length; i++) {
       ctx.fillStyle = colorAt((depths[i - 1] + depths[i]) / 2);
-      ctx.fill(band(depths[i - 1], depths[i]));
+      // +4px overlap into the next band (and the first band starts 4px
+      // under the wet sand): no hairline gaps along the shared edges.
+      const start = i === 1 ? depths[i - 1] - 4 : depths[i - 1];
+      ctx.fill(band(start, depths[i] + 4));
     }
 
     // Foam shapes lifted from the sheet, scattered so no repeating pattern
@@ -328,13 +338,12 @@ export class TileFactory {
       ctx.stroke(path);
     }
 
-    // Base surf edge; the animated foam is layered on top at runtime.
-    ctx.strokeStyle = 'rgba(247, 250, 247, 0.72)';
-    ctx.lineWidth = 2;
-    const foamPath = new Path2D();
-    foamPath.moveTo(0, shoreAt(0));
-    for (let x = 4; x <= width; x += 4) foamPath.lineTo(x, shoreAt(x));
-    ctx.stroke(foamPath);
+    // Base surf edge as a FILLED band (not a 2px stroke): a stroke along
+    // the fractional shore curve renders as torn white dashes/slivers
+    // where its anti-aliased coverage varies along the slope; a filled
+    // band has solid interior coverage and only soft AA edges.
+    ctx.fillStyle = 'rgba(247, 250, 247, 0.55)';
+    ctx.fill(band(-2, 3));
 
     // Sparse shell grit on the dry sand for close-up texture.
     const rng = new RNG(0xbeac4);
@@ -350,21 +359,37 @@ export class TileFactory {
     this.beachOverlay = canvas;
   }
 
-  /** Mirror a 32×32 material into a seamlessly repeating 64×64 pattern. */
+  /**
+   * Mirror a material into a seamlessly repeating pattern of period
+   * (2w-2)×(2h-2): the flipped copies SHARE the edge texels instead of
+   * duplicating them. The old 64×64 version duplicated the edge row/col
+   * at every tile boundary, which showed as faint horizontal/vertical
+   * seam lines repeating across the sand.
+   */
   mirrorCanvas(source) {
-    const [canvas, ctx] = makeCanvas(64, 64);
+    const w = source.width;
+    const h = source.height;
+    const [canvas, ctx] = makeCanvas(2 * w - 2, 2 * h - 2);
     ctx.imageSmoothingEnabled = false;
-    const draw = (dx, dy, flipX, flipY) => {
-      ctx.save();
-      ctx.translate(dx + (flipX ? 32 : 0), dy + (flipY ? 32 : 0));
-      ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1);
-      ctx.drawImage(source, 0, 0);
-      ctx.restore();
-    };
-    draw(0, 0, false, false);
-    draw(32, 0, true, false);
-    draw(0, 32, false, true);
-    draw(32, 32, true, true);
+    ctx.drawImage(source, 0, 0);
+    // Right strip: source cols 1..w-2 mirrored into x=w..2w-3.
+    ctx.save();
+    ctx.translate(2 * w - 2, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(source, 1, 0, w - 2, h, 0, 0, w - 2, h);
+    ctx.restore();
+    // Bottom strip: source rows 1..h-2 mirrored into y=h..2h-3.
+    ctx.save();
+    ctx.translate(0, 2 * h - 2);
+    ctx.scale(1, -1);
+    ctx.drawImage(source, 0, 1, w, h - 2, 0, 0, w, h - 2);
+    ctx.restore();
+    // Corner: both axes.
+    ctx.save();
+    ctx.translate(2 * w - 2, 2 * h - 2);
+    ctx.scale(-1, -1);
+    ctx.drawImage(source, 1, 1, w - 2, h - 2, 0, 0, w - 2, h - 2);
+    ctx.restore();
     return canvas;
   }
 

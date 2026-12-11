@@ -30,7 +30,13 @@ export class Renderer {
   resize(width, height, dpr) {
     this.width = Math.max(1, Math.floor(width));
     this.height = Math.max(1, Math.floor(height));
-    this.dpr = Math.max(1, Math.min(dpr || 1, 2));
+    // Snap DPR to an integer. Fractional display scaling (125%/150% in
+    // Windows) puts every tile's destination rect on fractional device
+    // pixels: with smoothing off, neighbouring tiles then sample edge
+    // texels unevenly — seam tearing/flicker between tiles while moving.
+    // Integer backing + the canvas's CSS `image-rendering: pixelated`
+    // upscale has no seams (browser nearest-scales one whole bitmap).
+    this.dpr = Math.max(1, Math.min(2, Math.round(dpr || 1)));
     this.canvas.width = Math.floor(this.width * this.dpr);
     this.canvas.height = Math.floor(this.height * this.dpr);
     this.ctx.imageSmoothingEnabled = false;
@@ -52,7 +58,9 @@ export class Renderer {
     ctx.globalCompositeOperation = 'source-over';
 
     // Backdrop visible only if the viewport is larger than the city.
-    ctx.fillStyle = '#1b3949';
+    // Sand/water toned (matches the canvas CSS background) so no bright
+    // clear colour can peek through at curved shoreline edges.
+    ctx.fillStyle = '#1a2b35';
     ctx.fillRect(0, 0, width, height);
 
     this._drawGround(ctx, view, offsetX, offsetY, time);
@@ -162,8 +170,10 @@ export class Renderer {
         const i = ty * width + tx;
         const type = terrain[i];
         const v = variant[i];
-        const sx = tx * ts - offsetX;
-        const sy = ty * ts - offsetY;
+        // Round destination coords to whole integers so sub-pixel
+        // camera movement does not cause texture bleeding between tiles.
+        const sx = Math.round(tx * ts - offsetX);
+        const sy = Math.round(ty * ts - offsetY);
 
         // The beach strip is pre-rendered as a smooth overlay; keep drawing
         // sandbox/park sand and the pond through the normal tile path.
@@ -419,10 +429,48 @@ export class Renderer {
     }
   }
 
-  /** Procedural top-down pedestrian (Phase 5): shadow, bobbing body, head. */
+  /**
+   * Pedestrian (Phase 6): sliced character sprite by facing direction +
+   * distance-based walk frame, with the Phase 5 procedural body as
+   * fallback when a sprite is unavailable. Talking NPCs get a speech
+   * bubble with their ambient line.
+   */
   _drawPedestrian(ctx, ped, offsetX, offsetY) {
     const x = Math.round(ped.x - offsetX);
     const y = Math.round(ped.y - offsetY);
+    // Cache the sprite lookup on the ped (stable across its lifetime).
+    if (this.assets && ped.spriteKey && ped._imgKey !== ped.spriteKey) {
+      ped._img = this.assets.sprite(ped.spriteKey);
+      ped._imgKey = ped.spriteKey;
+    }
+    const image = ped._img || null;
+    if (image) {
+      // Shadow underfoot.
+      ctx.fillStyle = 'rgba(8,10,13,0.30)';
+      ctx.beginPath();
+      ctx.ellipse(x + 1, y + 8, 9, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Facing: angle convention atan2(dx, -dy) -> velocity (sin, -cos).
+      // Snap to a 4-way sprite row from the NORMALIZED heading angle
+      // atan2(vy, vx) (== atan2(dy, dx) of travel): round to the nearest
+      // 90° sector and mod 4 (with +4 guard for the -PI side). No raw
+      // degree interpolation crosses the 0/360 seam because ped.angle is
+      // kept in [-PI, PI] by PedestrianManager._faceToward.
+      const vx = Math.sin(ped.angle || 0);
+      const vy = -Math.cos(ped.angle || 0);
+      const heading = Math.atan2(vy, vx);
+      const sector = ((Math.round(heading / (Math.PI / 2)) % 4) + 4) % 4;
+      const row = [2, 0, 1, 3][sector]; // right, down, left, up
+      const frame = ped.moving ? Math.floor((ped.walkCycle || 0) / 12) % 4 : 0;
+      const bob = ped.moving ? Math.sin(ped.bobPhase * 2.2) * 0.8 : 0;
+      ctx.drawImage(
+        image,
+        frame * 48, row * 64, 48, 64,
+        x - 15, Math.round(y - 31 + bob), 30, 40,
+      );
+      if (ped.state === 'talking' && ped.line) this._drawSpeechBubble(ctx, ped.line, x, y - 38);
+      return;
+    }
     const SHIRTS = ['#c8402e', '#2f6fb2', '#3f9e4d', '#e0a100', '#7a4fa3', '#2a8f83', '#e8e3d8', '#333a45'];
     const SKIN = ['#f2c9a0', '#c98d5f', '#8a5a3b', '#6b4226'];
     const shirt = SHIRTS[Math.abs(ped.variant) % SHIRTS.length];
@@ -451,6 +499,32 @@ export class Renderer {
     ctx.beginPath();
     ctx.arc(0, -5 + bob * 0.3, 2.8, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+    if (ped.state === 'talking' && ped.line) this._drawSpeechBubble(ctx, ped.line, x, y - 16);
+  }
+
+  /** Small white speech bubble for NPC ambient lines (Phase 6). */
+  _drawSpeechBubble(ctx, line, x, y) {
+    ctx.save();
+    ctx.font = '9px system-ui, sans-serif';
+    const w = Math.min(150, ctx.measureText(line).width + 12);
+    const bx = Math.round(x - w / 2);
+    const by = Math.round(y - 14);
+    ctx.fillStyle = 'rgba(248,248,244,0.95)';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(bx, by, w, 14, 4);
+    else ctx.rect(bx, by, w, 14);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x - 3, by + 13);
+    ctx.lineTo(x + 3, by + 13);
+    ctx.lineTo(x, by + 19);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#22252b';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(line, x, by + 7, w - 8);
     ctx.restore();
   }
 
