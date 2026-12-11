@@ -143,6 +143,7 @@ export class PedestrianManager {
       _blockedStallT: 0,
       _blockedVehicle: null,
       _blockedT: 0,
+      _stallAnchorD: Infinity,
     };
   }
 
@@ -509,6 +510,12 @@ export class PedestrianManager {
       let threatD2 = 58 * 58;
       for (const v of nearVehicles) {
         if (!v || !Number.isFinite(v.x)) continue;
+        // Stationary vehicles are obstacles, not threats: fleeing from a
+        // parked car put every nearby ped into REACTING permanently and
+        // pre-empted the blocked-by-vehicle taunt/detour below. Only
+        // moving vehicles (incl. the PlayerCar facade, via its speed)
+        // count as threats.
+        if (Math.abs(v.speed || 0) < 12) continue;
         const dx = v.x - ped.x;
         const dy = v.y - ped.y;
         const d2 = dx * dx + dy * dy;
@@ -581,63 +588,82 @@ export class PedestrianManager {
 
       // --- blocked-by-vehicle detection & avoidance -------------------
       if (ped.state === NpcState.WALKING) {
-        // Track whether the NPC has made forward progress this stallTimer.
-        // Reset each time we pick a new walkTarget; increment while stationary
-        // relative to that target. If we stall > BLOCKED_STALL_THRESHOLD s,
-        // try to detect a parked vehicle blocking our path.
+        // Blocked detection (fixed): a stationary vehicle directly ahead
+        // on the way to the current walkTarget, OR a genuine progress
+        // stall toward that target. The old version counted mere
+        // distance-from-target (false-checks every 0.35s while walking)
+        // and required v.state==='stopped', which the PlayerCar facade
+        // never has — your parked car could never trigger it, and the
+        // threat-flee above pre-empted it anyway.
         if (!ped._blockedStallT) ped._blockedStallT = 0;
+        if (!ped._stallAnchorD) ped._stallAnchorD = Infinity;
+        let blockingVehicle = null;
         if (ped.walkTarget) {
-          const dx = ped.walkTarget.x - ped.x;
-          const dy = ped.walkTarget.y - ped.y;
-          const d2 = dx * dx + dy * dy;
-          // If we're still far from the walkTarget, count stall time.
-          if (d2 > (PED_ARRIVAL_RADIUS_PX + 4) * (PED_ARRIVAL_RADIUS_PX + 4)) {
-            ped._blockedStallT += dt;
+          // walkTarget is in TILE coords ({x,y} from _nextTile, or
+          // {tx,ty} from the detour) — convert to the pixel target point.
+          // Treating tile coords as pixels made the toward-target dot
+          // product point backwards and the cone check never fired.
+          const wtx = ped.walkTarget.tx ?? ped.walkTarget.x;
+          const wty = ped.walkTarget.ty ?? ped.walkTarget.y;
+          const dx = (wtx + 0.5) * ts - ped.x;
+          const dy = (wty + 0.5) * ts - ped.y;
+          const distToTarget = Math.hypot(dx, dy);
+          if (distToTarget <= PED_ARRIVAL_RADIUS_PX + 4) {
+            ped._blockedStallT = 0;
+            ped._stallAnchorD = Infinity;
           } else {
-            ped._blockedStallT = 0; // arrived at target, reset
-          }
-        }
-        if (ped._blockedStallT > BLOCKED_STALL_THRESHOLD) {
-          // Scan nearVehicles (already computed at the top of update) for
-          // stationary cars within ~64px of the NPC that could block us.
-          let blockingVehicle = null;
-          const brakeR2 = 64 * 64;
-          for (const v of nearVehicles) {
-            if (!v || v.state !== 'stopped') continue; // only parked cars
-            const dvx = v.x - ped.x;
-            const dvy = v.y - ped.y;
-            if (dvx * dvx + dvy * dvy < brakeR2) {
-              // Check if the car is roughly ahead of the NPC in its heading direction.
-              // Project onto NPC forward and right.
-              const forwardX = Math.sin(ped.angle);
-              const forwardY = -Math.cos(ped.angle);
-              const rightX = Math.cos(ped.angle);
-              const rightY = Math.sin(ped.angle);
-              const vecToCar = { x: dvx, y: dvy };
-              const fwdDist = vecToCar.x * forwardX + vecToCar.y * forwardY;
-              const latDist = Math.abs(vecToCar.x * rightX + vecToCar.y * rightY);
-              if (fwdDist > 0 && fwdDist < 40 && latDist < 40) {
-                blockingVehicle = v;
-                break;
-              }
+            // Progress stall: <4px gained toward the target in 0.35s.
+            if (!Number.isFinite(ped._stallAnchorD)) { ped._stallAnchorD = distToTarget; ped._blockedStallT = 0; }
+            ped._blockedStallT += dt;
+            const stalled = ped._blockedStallT > BLOCKED_STALL_THRESHOLD && distToTarget > ped._stallAnchorD - 4;
+            if (stalled) { ped._stallAnchorD = distToTarget; ped._blockedStallT = 0; }
+            // Stationary vehicle ahead, between ped and target?
+            const forwardX = Math.sin(ped.angle);
+            const forwardY = -Math.cos(ped.angle);
+            const rightX = Math.cos(ped.angle);
+            const rightY = Math.sin(ped.angle);
+            for (const v of nearVehicles) {
+              if (!v || !Number.isFinite(v.x)) continue;
+              if (Math.abs(v.speed || 0) >= 3) continue; // stationary only (any facade)
+              // While walking to the detour tile we just chose for this
+              // vehicle, don't re-trigger on it. (A time cooldown let the
+              // ped brush the car on a later re-approach within the window.)
+              if (ped._detourTile && ped.walkTarget &&
+                  (ped.walkTarget.tx ?? ped.walkTarget.x) === ped._detourTile.tx &&
+                  (ped.walkTarget.ty ?? ped.walkTarget.y) === ped._detourTile.ty) continue;
+              const dvx = v.x - ped.x;
+              const dvy = v.y - ped.y;
+              if (dvx * dvx + dvy * dvy >= 64 * 64) continue;
+              const fwdDist = dvx * forwardX + dvy * forwardY;
+              const latDist = Math.abs(dvx * rightX + dvy * rightY);
+              if (fwdDist <= 4 || fwdDist >= 48 || latDist >= 32) continue;
+              // Vehicle must lie roughly toward the walk target.
+              const toward = (dvx * dx + dvy * dy) / (Math.hypot(dvx, dvy) * distToTarget || 1);
+              if (toward < 0.6) continue;
+              // Trigger on sighting ahead, or on a genuine stall nearby.
+              if (fwdDist < 44 || stalled) { blockingVehicle = v; break; }
             }
           }
-          if (blockingVehicle) {
-            // Switch to blocked state: taunt then detour.
-            ped._blockedVehicle = blockingVehicle;
-            ped._blockedT = 0;
-            this._setState(ped, NpcState.BLOCKED_BY_VEHICLE);
-          } else {
-            ped._blockedStallT = 0; // no vehicle found, reset and keep moving
-          }
+        }
+        if (blockingVehicle) {
+          ped._blockedVehicle = blockingVehicle;
+          ped._blockedT = 0;
+          ped._blockedStallT = 0;
+          ped._stallAnchorD = Infinity;
+          this._setState(ped, NpcState.BLOCKED_BY_VEHICLE);
         }
       } else if (ped.state === NpcState.BLOCKED_BY_VEHICLE) {
         // Taunt phase: pause briefly, then detour.
+        if (!ped._blockedVehicle || !Number.isFinite(ped._blockedVehicle.x)) {
+          ped._blockedVehicle = null;
+          ped.line = null;
+          this._setState(ped, NpcState.WALKING);
+        }
         if (!ped._blockedT) ped._blockedT = 0;
         ped._blockedT += dt;
 
         // Phase 1: pause ~1.3s then display taunt bubble.
-        if (ped._blockedT < BLOCKED_TAUNT_DURATION) {
+        if (ped._blockedVehicle && ped._blockedT < BLOCKED_TAUNT_DURATION) {
           // Slowly turn toward the blocking vehicle.
           const bx = ped._blockedVehicle.x - ped.x;
           const by = ped._blockedVehicle.y - ped.y;
@@ -659,50 +685,74 @@ export class PedestrianManager {
           // No 'return' here — fall through after the if block.
         }
 
-        // Phase 2: calculate detour around the car (only after taunt duration).
+        // Phase 2: detour around the car (only after taunt duration).
         if (ped._blockedT >= BLOCKED_TAUNT_DURATION) {
           const car = ped._blockedVehicle;
           const ts = this.world.tileSize;
+          // Heading currently faces the car (phase 1). Detour sideways
+          // from the ped by car half-width + body clearance, stepping out
+          // until a walkable tile is found on either side.
           const fwdX = Math.sin(ped.angle);
           const fwdY = -Math.cos(ped.angle);
           const rightX = Math.cos(ped.angle);
           const rightY = Math.sin(ped.angle);
-
-          // Check left-side and right-side walkable clearance relative to heading.
-          // Step 16px increments along each side to see how far we can go.
-          let leftClear = 0;
-          let rightClear = 0;
-          for (let step = 0; step <= 64; step += 16) {
-            // Left side (90° CCW from forward).
-            const lx = ped.x - fwdY * step - rightX * step;
-            const ly = ped.y - fwdX * step - rightY * step;
-            if (this._walkable(Math.floor(lx / ts), Math.floor(ly / ts))) leftClear += 16;
-            // Right side (90° CW from forward).
-            const rx = ped.x + fwdY * step + rightX * step;
-            const ry = ped.y + fwdX * step + rightY * step;
-            if (this._walkable(Math.floor(rx / ts), Math.floor(ry / ts))) rightClear += 16;
-          }
-          // Pick the side with more clearance; if tied, prefer left.
-          const goLeft = leftClear >= rightClear;
-
-          // Compute a target waypoint on the chosen side, a few tiles out.
-          const sidelen = goLeft ? leftClear : rightClear;
-          if (sidelen > 0) {
-            const ox = goLeft ? -rightX : rightX;
-            const oy = goLeft ? -rightY : rightY;
-            const tx = ped.x + ox * sidelen + 0.5 * ts * (goLeft ? -1 : 1);
-            const ty = ped.y + oy * sidelen + 0.5 * ts * (goLeft ? -1 : 1);
-            // Snap to nearest walkable tile and set as new walkTarget.
-            const near = this._findWalkableNear(Math.floor(tx / ts), Math.floor(ty / ts), 4);
-            if (near) {
-              ped.walkTarget = { x: (near.tx + 0.5) * ts, y: (near.ty + 0.5) * ts, tx: near.tx, ty: near.ty };
+          const carGone = !car || !Number.isFinite(car.x) || Math.hypot(car.x - ped.x, car.y - ped.y) > 220;
+          if (!carGone) {
+            const baseOff = (car.halfWidth ?? 12) + 34;
+            // Deterministic side-constrained tile search: the snapped tile
+            // must lie on the chosen side of the ped->car axis and PAST
+            // the car (not merely beside it — a beside-only target let
+            // the random walker drift back the way it came).
+            // _findWalkableNear's random snap could jump across the car,
+            // re-triggering blocked in a loop.
+            const findSideTile = (cx, cy, side) => {
+              const ctx0 = Math.floor(cx / ts);
+              const cty0 = Math.floor(cy / ts);
+              let best = null;
+              let bestD = Infinity;
+              for (let dy = -3; dy <= 3; dy++) {
+                for (let dx = -3; dx <= 3; dx++) {
+                  const tx = ctx0 + dx;
+                  const ty = cty0 + dy;
+                  if (!this._walkable(tx, ty)) continue;
+                  const pcx = (tx + 0.5) * ts;
+                  const pcy = (ty + 0.5) * ts;
+                  const sideDot = ((pcx - ped.x) * rightX + (pcy - ped.y) * rightY) * side;
+                  if (sideDot < 10) continue;
+                  const longDot = (pcx - car.x) * fwdX + (pcy - car.y) * fwdY;
+                  if (longDot < 12 || longDot > 92) continue;
+                  // Keep clear of the car's flank, not just its centre line.
+                  const latDot = Math.abs((pcx - car.x) * rightX + (pcy - car.y) * rightY);
+                  if (latDot < (car.halfWidth ?? 12) + 16) continue;
+                  const d = Math.hypot(pcx - cx, pcy - cy);
+                  if (d < bestD) { bestD = d; best = { tx, ty }; }
+                }
+              }
+              return best;
+            };
+            let placed = false;
+            for (const side of [-1, 1]) {
+              if (placed) break;
+              for (let extra = 0; extra <= 48 && !placed; extra += 12) {
+                const off = baseOff + extra;
+                const beyond = 52 + extra;
+                const tx = car.x + rightX * side * off + fwdX * beyond;
+                const ty = car.y + rightY * side * off + fwdY * beyond;
+                const near = findSideTile(tx, ty, side);
+                if (near) {
+                  ped.walkTarget = { x: (near.tx + 0.5) * ts, y: (near.ty + 0.5) * ts, tx: near.tx, ty: near.ty };
+                  ped._detourTile = { tx: near.tx, ty: near.ty };
+                  placed = true;
+                }
+              }
             }
+            if (!placed) { ped.walkTarget = null; ped._detourTile = null; } // let the walking branch re-pick
           }
 
-          // Reset stall timer and return to walking, clearing the taunt line
-          // after a brief cooldown so the same NPC doesn't repeat-spam.
           ped._blockedStallT = 0;
           ped._blockedT = 0;
+          ped._stallAnchorD = Infinity;
+          ped._blockedVehicle = null;
           ped.line = null; // clear speech bubble
           this._setState(ped, NpcState.WALKING);
         }
@@ -802,6 +852,39 @@ export class PedestrianManager {
           const step = Math.min(d, ped.speed * speedMul * dt);
           ped.x += (dx / d) * step;
           ped.y += (dy / d) * step;
+          // Stationary-vehicle footprint push-out: peds must never walk
+          // through a parked car even when the taunt cone missed (lagging
+          // facing angle on corners). Moving vehicles are handled by the
+          // threat-flee above; here we only resolve parked footprints.
+          for (const v of nearVehicles) {
+            if (!v || !Number.isFinite(v.x) || Math.abs(v.speed || 0) >= 3) continue;
+            const hw = (v.halfWidth ?? 12) + 5;
+            const hl = (v.halfLength ?? 21) + 5;
+            const vx = ped.x - v.x;
+            const vy = ped.y - v.y;
+            if (Math.abs(vx) > hl + hw || Math.abs(vy) > hl + hw) continue;
+            const fx = Math.sin(v.angle || 0);
+            const fy = -Math.cos(v.angle || 0);
+            const rx = Math.cos(v.angle || 0);
+            const ry = Math.sin(v.angle || 0);
+            const lat = vx * rx + vy * ry;
+            const lon = vx * fx + vy * fy;
+            if (Math.abs(lat) >= hw || Math.abs(lon) >= hl) continue;
+            const penLat = hw - Math.abs(lat);
+            const penLon = hl - Math.abs(lon);
+            let nx = ped.x;
+            let ny = ped.y;
+            if (penLat < penLon) {
+              const s = lat >= 0 ? 1 : -1;
+              nx = ped.x + rx * s * (penLat + 0.5);
+              ny = ped.y + ry * s * (penLat + 0.5);
+            } else {
+              const s = lon >= 0 ? 1 : -1;
+              nx = ped.x + fx * s * (penLon + 0.5);
+              ny = ped.y + fy * s * (penLon + 0.5);
+            }
+            if (!this.world.isSolidAtPixel(nx, ny)) { ped.x = nx; ped.y = ny; }
+          }
           ped.walkCycle += step;
           ped.bobPhase += dt * (4 + ped.speed * 0.12) * speedMul;
           // Face travel direction (sprite row selection uses this), turning

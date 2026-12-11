@@ -208,6 +208,19 @@ export const CONFIG = {
     startingCash: 250,
   },
 
+  /**
+   * Mission framework (Phase 9). The dynamic generator is fully local;
+   * an optional external provider hook may be injected by hosts — core
+   * gameplay must NEVER depend on it (failures fall back to templates).
+   */
+  missionsFramework: {
+    enabled: true,
+    firstOfferDelaySec: 3,
+    eventEveryMinSec: 60,
+    eventEveryMaxSec: 120,
+    apiProvider: null,
+  },
+
   /** Time-trial racing (Phase 5). Circuit is generated on the road graph. */
   race: {
     enabled: true,

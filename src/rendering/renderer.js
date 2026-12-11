@@ -43,7 +43,8 @@ export class Renderer {
   }
 
   render(state) {
-    const { camera, player, traffic, time, effects, missionMarker, airTraffic, trafficLights, pedestrians, playerDamage } = state;
+    const { camera, player, traffic, time, effects, missionMarker, airTraffic, trafficLights, pedestrians, playerDamage, playerVehicle = null, character = null } = state;
+    this._playerVehicle = playerVehicle; // Phase 7: TrafficVehicle being driven, or null (own car)
     this._playerDamage = playerDamage || 0;
     const ctx = this.ctx;
     const view = camera.view;
@@ -70,7 +71,7 @@ export class Renderer {
     this._drawRoadMarkings(ctx, view, offsetX, offsetY);
     if (effects) effects.drawSkidMarks(ctx, offsetX, offsetY, view);
     this._drawBuildings(ctx, view, offsetX, offsetY);
-    this._drawPropsAndCar(ctx, view, offsetX, offsetY, player, traffic, pedestrians || []);
+    this._drawPropsAndCar(ctx, view, offsetX, offsetY, player, traffic, pedestrians || [], character);
     if (trafficLights) this._drawTrafficLights(ctx, view, offsetX, offsetY, trafficLights);
     this._drawIncidentCones(ctx, view, offsetX, offsetY);
     if (effects) effects.drawSmoke(ctx, offsetX, offsetY, view);
@@ -387,7 +388,7 @@ export class Renderer {
   }
 
   /* ---------------------------------------------------- props + player car */
-  _drawPropsAndCar(ctx, view, offsetX, offsetY, player, traffic = [], pedestrians = []) {
+  _drawPropsAndCar(ctx, view, offsetX, offsetY, player, traffic = [], pedestrians = [], character = null) {
     const margin = 110;
     const props = this.world.propsNear(
       view.left - margin,
@@ -419,10 +420,18 @@ export class Renderer {
     for (const ped of pedestrians) {
       sortable.push({ y: ped.y + 8, ped });
     }
+    // Phase 7: the on-foot player character (char_player sheet, same
+    // sprite-slicing/animation path as NPCs via _drawPedestrian).
+    if (character) sortable.push({ y: character.y + 8, ped: character });
     sortable.sort((a, b) => a.y - b.y);
 
     for (const entry of sortable) {
-      if (entry.player) this._drawPlayerCar(ctx, player, offsetX, offsetY);
+      if (entry.player) {
+        // Driving a possessed traffic car draws THAT car; otherwise the
+        // PlayerCar sprite (also while on foot, as the parked car).
+        if (this._playerVehicle) this._drawTraffic(ctx, this._playerVehicle, offsetX, offsetY);
+        else this._drawPlayerCar(ctx, player, offsetX, offsetY);
+      }
       else if (entry.traffic) this._drawTraffic(ctx, entry.vehicle, offsetX, offsetY);
       else if (entry.ped) this._drawPedestrian(ctx, entry.ped, offsetX, offsetY);
       else this._drawProp(ctx, entry.prop, offsetX, offsetY);
@@ -545,17 +554,42 @@ export class Renderer {
     }
   }
 
+  /** Phase 8 garage repaint: cached tinted copy of a sprite (source-atop). */
+  _tintedImage(image, color) {
+    if (!image || !color) return image;
+    if (!this._tintCache) this._tintCache = new WeakMap();
+    let byColor = this._tintCache.get(image);
+    if (!byColor) { byColor = new Map(); this._tintCache.set(image, byColor); }
+    const hit = byColor.get(color);
+    if (hit) return hit;
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const cctx = canvas.getContext('2d');
+    cctx.imageSmoothingEnabled = false;
+    cctx.drawImage(image, 0, 0);
+    cctx.globalCompositeOperation = 'source-atop';
+    cctx.globalAlpha = 0.55;
+    cctx.fillStyle = color;
+    cctx.fillRect(0, 0, canvas.width, canvas.height);
+    byColor.set(color, canvas);
+    return canvas;
+  }
+
   /** Actual sprite for a traffic vehicle: catalog art, else generic car. */
   _vehicleImage(vehicle) {
+    let image = null;
     if (vehicle.type && this.assets) {
-      const image = this.assets.sprite(vehicle.type.sprite);
-      if (image) return image;
+      image = this.assets.sprite(vehicle.type.sprite);
     }
-    const info = this.props.get({
-      type: 'parkedCar',
-      variant: (vehicle.id * 7919) % 100000,
-    });
-    return info && info.image ? info.image : null;
+    if (!image) {
+      const info = this.props.get({
+        type: 'parkedCar',
+        variant: (vehicle.id * 7919) % 100000,
+      });
+      image = info && info.image ? info.image : null;
+    }
+    return vehicle.customColor ? this._tintedImage(image, vehicle.customColor) : image;
   }
 
   _drawTraffic(ctx, vehicle, offsetX, offsetY) {
@@ -616,23 +650,34 @@ export class Renderer {
       if (x < -160 || y < -160 || x > this.width + 160 || y > this.height + 160) continue;
 
       const alt = v.altitude || 0;
-      // Sunset sun sits low to the west: shadow falls east/down.
-      const shX = x + alt * 0.16;
-      const shY = y + alt * 0.28;
-      const shrink = 1 - Math.min(0.4, alt / 1000);
+      // Altitude cue (bug fix): the aircraft is drawn displaced from its
+      // ground-projected point (toward the sun-opposite side) and casts a
+      // sprite-shaped shadow at the ground point. Drawing BOTH at the
+      // same spot made planes look parked on the road/buildings.
+      const ax = x - alt * 0.18;
+      const ay = y - alt * 0.30;
+      const scale = 1 + alt / 2200;
+      const shrink = 1 - Math.min(0.25, alt / 1400);
       ctx.save();
-      ctx.translate(shX, shY);
+      ctx.translate(Math.round(x), Math.round(y));
       ctx.rotate(v.angle);
-      ctx.fillStyle = 'rgba(8, 10, 13, 0.17)';
-      ctx.beginPath();
-      ctx.ellipse(0, 0, dw * 0.42 * shrink, dh * 0.42 * shrink, 0, 0, Math.PI * 2);
-      ctx.fill();
+      if (image && 'filter' in ctx) {
+        ctx.globalAlpha = 0.38;
+        ctx.filter = 'brightness(0)';
+        ctx.drawImage(image, -Math.round((dw * scale * shrink) / 2), -Math.round((dh * scale * shrink) / 2), Math.round(dw * scale * shrink), Math.round(dh * scale * shrink));
+        ctx.filter = 'none';
+        ctx.globalAlpha = 1;
+      } else {
+        ctx.fillStyle = 'rgba(8, 10, 13, 0.22)';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, dw * 0.42 * shrink, dh * 0.42 * shrink, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
 
       if (!image) continue;
-      const scale = 1 + alt / 2200;
       ctx.save();
-      ctx.translate(Math.round(x), Math.round(y));
+      ctx.translate(Math.round(ax), Math.round(ay));
       ctx.rotate(v.angle);
       // Bank roll: compress the silhouette slightly across the wing axis.
       const roll = Math.abs(v.bank || 0);
@@ -745,7 +790,7 @@ export class Renderer {
   }
 
   _drawPlayerCar(ctx, player, offsetX, offsetY) {
-    const image = this._carImage;
+    const image = player.customColor ? this._tintedImage(this._carImage, player.customColor) : this._carImage;
     if (!image) return;
     const x = Math.round(player.x - offsetX);
     const y = Math.round(player.y - offsetY);

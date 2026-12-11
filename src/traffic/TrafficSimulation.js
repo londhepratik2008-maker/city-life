@@ -97,6 +97,13 @@ export class TrafficSimulation {
 
     this._approaching = 0;
     for (const v of vehicles) {
+      if (v.playerControlled || v._parkedOwned) {
+        // Phase 7/10: player-possessed, or a parked OWNED vehicle awaiting
+        // retrieval — no AI cap this frame; it stays where it was left.
+        this._tiers.set(v, 'near');
+        this._caps.set(v, -1);
+        continue;
+      }
       const tier = this._tierOf(v, env.player);
       this._tiers.set(v, tier);
       env.tier = tier;

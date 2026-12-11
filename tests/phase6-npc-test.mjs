@@ -298,6 +298,53 @@ pm.update(1 / 60, player, [], { hour: 9, playerSpeed: 0 });
     lockOk && arriveOk, `lock=${lockOk} arrive=${arriveOk}`);
 }
 
+/* ---- blocked-by-parked-car: taunt + detour (facade vehicle, no .state) ---- */
+{
+  let sawBlocked = false;
+  let sawTaunt = null;
+  let gotPast = false;
+  let minDist = Infinity;
+  outer2:
+  for (const p of pm.active) {
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const t1x = p.tx + dx, t1y = p.ty + dy;
+      const t2x = t1x + dx, t2y = t1y + dy;
+      if (!pm._walkable(t1x, t1y) || !pm._walkable(t2x, t2y)) continue;
+      const c1x = (t1x + 0.5) * ts, c1y = (t1y + 0.5) * ts;
+      // PlayerCar-facade-like parked car: speed 0, deliberately NO .state.
+      const parked = { x: c1x, y: c1y, speed: 0, angle: Math.atan2(dx, -dy) };
+      p.state = NpcState.WALKING;
+      p.stateT = 0;
+      p.decideT = 999;
+      p.friendliness = 0; // keep conversation from interrupting the walk
+      p.talkCooldown = 999;
+      p.speed = 50;
+      p.line = null;
+      p._blockedVehicle = null;
+      p._blockedStallT = 0;
+      p._stallAnchorD = Infinity;
+      p.angle = Math.atan2(dx, -dy);
+      p.x = c1x - dx * 55;
+      p.y = c1y - dy * 55;
+      p.tx = t1x - dx;
+      p.ty = t1y - dy;
+      p.walkTarget = { x: t2x, y: t2y };
+      for (let i = 0; i < 60 * 14; i++) {
+        pm.update(1 / 60, { x: p.x, y: p.y }, [parked], { hour: 13, playerSpeed: 0 });
+        if (p.state === NpcState.BLOCKED_BY_VEHICLE) sawBlocked = true;
+        if (p.line && /park|Move it|serious|genius|places to be|clever/i.test(p.line)) sawTaunt = p.line;
+        minDist = Math.min(minDist, Math.hypot(p.x - parked.x, p.y - parked.y));
+        if ((dx !== 0 && (p.x - parked.x) * dx > 24) || (dy !== 0 && (p.y - parked.y) * dy > 24)) gotPast = true;
+        if (sawBlocked && sawTaunt && gotPast) break;
+      }
+      break outer2;
+    }
+  }
+  check('blocked: parked facade car triggers taunt, detour gets ped past without entering it',
+    sawBlocked && !!sawTaunt && gotPast && minDist > 14,
+    `blocked=${sawBlocked} taunt="${sawTaunt}" past=${gotPast} minDist=${Math.round(minDist)}`);
+}
+
 /* ---- world gen: sidewalks are a flush orthogonal road perimeter ---- */
 {
   // Sidewalk perimeter: every sidewalk tile touches road orthogonally,

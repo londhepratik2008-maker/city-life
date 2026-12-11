@@ -31,6 +31,13 @@ export class MissionManager {
     if (this.onNotify) this.onNotify(text, duration);
   }
 
+  /** Phase 9: MissionSystem delegate entry point (no-op if one is running). */
+  offerNow(player) {
+    if (this.mission) return false;
+    this._startMission(player);
+    return !!this.mission;
+  }
+
   _randomRoadSpotNear(x, y, minDist, maxDist) {
     const ts = this.world.tileSize;
     for (let attempt = 0; attempt < 60; attempt++) {

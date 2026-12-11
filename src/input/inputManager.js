@@ -14,6 +14,7 @@ const DEFAULT_BINDINGS = {
   pause: ['KeyP', 'Escape'],
   mute: ['KeyM'],
   confirm: ['Enter'],
+  interact: ['KeyE'], // Phase 7: enter/exit vehicle, use doors & shops
   reset: ['KeyR'],
   debug: ['F3'],
 };

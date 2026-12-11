@@ -180,6 +180,32 @@ class TrafficManager {
     // (falls back to all pairs if the grid is stale/absent).
     const grid = this.simulation ? this.simulation.grid : null;
     const resolvePair = (a, b) => {
+        // Phase 7: a player-possessed car is driven by PlayerCar physics —
+        // separation must never shove it out of sync; the other car takes
+        // the full push instead.
+        if (a.playerControlled || b.playerControlled || a._parkedOwned || b._parkedOwned) {
+          const self = (a.playerControlled || a._parkedOwned) ? a : b;
+          const other = (a.playerControlled || a._parkedOwned) ? b : a;
+          const dx = other.x - self.x;
+          const dy = other.y - self.y;
+          const d = Math.hypot(dx, dy);
+          const minDist = (self.collisionRadius ?? fallback) + (other.collisionRadius ?? fallback);
+          if (d >= minDist || d === 0 || (other.damage || 0) >= 100) return;
+          const nx = dx / d;
+          const ny = dy / d;
+          const push = (minDist - d) * 0.8;
+          const ox = other.x + nx * push;
+          const oy = other.y + ny * push;
+          // NOTE: `onRoad` is declared further down in this closure and is
+          // in the TDZ here — use the manager helper directly.
+          if (!world.isSolidAtPixel(ox, oy) && this._isRoad(world, Math.floor(ox / ts), Math.floor(oy / ts))) { other.x = ox; other.y = oy; }
+          if (minDist - d > 6) {
+            const dmg = Math.min(2.5, (minDist - d - 6) * 0.3);
+            other.damage = Math.min(100, (other.damage || 0) + dmg);
+            self.damage = Math.min(100, (self.damage || 0) + dmg);
+          }
+          return;
+        }
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const d = Math.hypot(dx, dy);
@@ -255,7 +281,9 @@ class TrafficManager {
     const vehicles = this.vehicles;
     // Head-on yielding (brake only; lanes keep opposite traffic apart).
     for (let i = 0; i < vehicles.length; i++) {
+      if (vehicles[i].playerControlled || vehicles[i]._parkedOwned) continue; // Phase 7/10
       for (let j = i + 1; j < vehicles.length; j++) {
+        if (vehicles[j].playerControlled || vehicles[j]._parkedOwned) continue;
         vehicles[i].avoidOppositeDirection(vehicles[j]);
       }
     }
@@ -263,6 +291,7 @@ class TrafficManager {
     // fall back to the simple same-lane leader rule if a cap is missing.
     // FAR tier: update at 1/3 rate with tripled dt (off-screen, cheap).
     for (const v of vehicles) {
+      if (v.playerControlled || v._parkedOwned) continue; // Phase 7/10: possessed sync / parked owned
       if ((v.damage || 0) >= 100) {
         v.speed = 0; // disabled by damage: holds position until recycled
         continue;

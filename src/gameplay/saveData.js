@@ -12,7 +12,10 @@ const SAVE_KEY = 'citylife-save-v1';
 const SAVE_VERSION = 1;
 
 function defaults() {
-  return { version: SAVE_VERSION, bestLapMs: null, muted: false };
+  return {
+    version: SAVE_VERSION, bestLapMs: null, muted: false,
+    cash: null, playerPos: null, engineLevel: 0, tireLevel: 0, customColor: null, fuel: null, storage: [], missions: null,
+  };
 }
 
 export function loadSave() {
@@ -27,6 +30,18 @@ export function loadSave() {
       version: SAVE_VERSION,
       bestLapMs: Number.isFinite(parsed.bestLapMs) && parsed.bestLapMs > 0 ? parsed.bestLapMs : null,
       muted: !!parsed.muted,
+      // Phase 8 safehouse save fields (validated, optional).
+      cash: Number.isFinite(parsed.cash) && parsed.cash >= 0 ? Math.floor(parsed.cash) : null,
+      playerPos: parsed.playerPos && Number.isFinite(parsed.playerPos.x) && Number.isFinite(parsed.playerPos.y)
+        ? { x: parsed.playerPos.x, y: parsed.playerPos.y, angle: Number.isFinite(parsed.playerPos.angle) ? parsed.playerPos.angle : 0 }
+        : null,
+      engineLevel: Number.isFinite(parsed.engineLevel) ? Math.max(0, Math.min(3, Math.floor(parsed.engineLevel))) : 0,
+      tireLevel: Number.isFinite(parsed.tireLevel) ? Math.max(0, Math.min(3, Math.floor(parsed.tireLevel))) : 0,
+      customColor: typeof parsed.customColor === 'string' ? parsed.customColor : null,
+      fuel: Number.isFinite(parsed.fuel) ? Math.max(0, Math.min(100, parsed.fuel)) : null,
+      storage: Array.isArray(parsed.storage) ? parsed.storage.filter((r) => r && r.typeId) : [],
+      // Phase 9 mission-system progression (story chapter + stats).
+      missions: parsed.missions && typeof parsed.missions === 'object' ? parsed.missions : null,
     };
   } catch {
     return defaults();

@@ -39,6 +39,14 @@ export class PlayerCar {
       rearRightY: 0,
     };
 
+    // Phase 8: fuel tank (0..100 units) + garage upgrades. Fuel only
+    // drains under PlayerCar control; AI traffic ignores it.
+    this.fuel = 100;
+    this.engineLevel = 0; // 0..3 garage engine tune (Phase 10: per-vehicle via ownership record)
+    this.tireLevel = 0; // 0..3 garage grip tune
+    this.nitroLevel = 0; // 0..3 garage nitro tank (+25% capacity per level)
+    this.customColor = null; // garage repaint tint (renderer), null = stock paint
+
     // Nitro meter state (Shift). The physics core only sees a 0..1 boost
     // factor; draining/regen rules live here.
     this._nitroAmount = CONFIG.nitro.capacity;
@@ -52,7 +60,9 @@ export class PlayerCar {
   reset() {
     const spawn = this.world.spawn;
     this.physics.reset(spawn.x, spawn.y, spawn.angle);
-    this._nitroAmount = CONFIG.nitro.capacity;
+    // Emergency reserve so a respawn can never strand the player dry.
+    if (this.fuel < 5) this.fuel = 15;
+    this._nitroAmount = this.nitroCapacity;
     this._nitroActive = false;
     this._boostFactor = 0;
     this._nitroRegenTimer = 0;
@@ -65,8 +75,46 @@ export class PlayerCar {
     this._syncTelemetry();
   }
 
+  /** Garage upgrades: re-derive the physics config clone from base + levels. */
+  applyUpgrades() {
+    const base = CONFIG.physics;
+    const e = this.engineLevel || 0;
+    const t = this.tireLevel || 0;
+    this.physics.cfg = {
+      ...base,
+      engine: {
+        ...base.engine,
+        maxSpeed: base.engine.maxSpeed * (1 + 0.1 * e),
+        acceleration: base.engine.acceleration * (1 + 0.12 * e),
+        boostMaxSpeed: base.engine.boostMaxSpeed * (1 + 0.08 * e),
+      },
+      grip: { lateral: base.grip.lateral * (1 + 0.18 * t) },
+      brakes: { deceleration: base.brakes.deceleration * (1 + 0.12 * t) },
+    };
+  }
+
+  /** Fuel burn for this frame; returns an input the physics may use. */
+  _burnFuel(dt, input) {
+    if (this.fuel <= 0) return { isDown: () => false };
+    const throttle = !!(input && typeof input.isDown === 'function' && input.isDown('accelerate'));
+    const speed = Math.abs(this.physics.speed || 0);
+    const burn = throttle ? 0.22 + (speed / 410) * 0.55 : 0.015;
+    this.fuel = Math.max(0, this.fuel - burn * dt);
+    return input;
+  }
+
+  addFuel(units) {
+    const before = this.fuel;
+    this.fuel = Math.min(100, this.fuel + Math.max(0, units || 0));
+    return this.fuel - before;
+  }
+
+  get fuelFraction() { return Math.max(0, Math.min(1, this.fuel / 100)); }
+  get outOfFuel() { return this.fuel <= 0; }
+
   update(dt, input) {
     const cfg = CONFIG.nitro;
+    input = this._burnFuel(dt, input);
     const wantBoost = !!(
       input &&
       typeof input.isDown === 'function' &&
@@ -89,7 +137,7 @@ export class PlayerCar {
     } else {
       let regen = cfg.regenPerSec;
       if (this.physics.drifting) regen += cfg.driftRegenBonus;
-      this._nitroAmount = Math.min(cfg.capacity, this._nitroAmount + regen * dt);
+      this._nitroAmount = Math.min(this.nitroCapacity, this._nitroAmount + regen * dt);
     }
     // Smooth engagement/disengagement of the boost factor.
     const target = this._nitroActive ? 1 : 0;
@@ -104,6 +152,18 @@ export class PlayerCar {
 
   getEffectsTelemetry() {
     return this._syncTelemetry();
+  }
+
+  /** Phase 7 shop service: refill the nitro tank. Returns true if it changed. */
+  get nitroCapacity() {
+    return CONFIG.nitro.capacity * (1 + 0.25 * (this.nitroLevel || 0));
+  }
+
+  refillNitro() {
+    const before = this._nitroAmount;
+    this._nitroAmount = this.nitroCapacity;
+    this._nitroActive = false;
+    return this._nitroAmount > before + 0.5;
   }
 
   _syncTelemetry() {
@@ -232,7 +292,7 @@ export class PlayerCar {
 
   /** Nitro meter as a 0..1 fraction of capacity (HUD bar). */
   get nitroFraction() {
-    return Math.max(0, Math.min(1, this._nitroAmount / CONFIG.nitro.capacity));
+    return Math.max(0, Math.min(1, this._nitroAmount / this.nitroCapacity));
   }
 
   get nitroActive() {

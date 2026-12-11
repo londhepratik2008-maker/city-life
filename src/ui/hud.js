@@ -38,6 +38,7 @@ export class HUD {
     this.driftFlag = document.getElementById('drift-flag');
     this.fpsCounter = document.getElementById('fps-counter');
     this.toast = document.getElementById('toast');
+    this.interactPrompt = document.getElementById('interact-prompt'); // Phase 7
     this.wantedStars = document.getElementById('wanted-stars');
     this.cashValue = document.getElementById('cash-value');
     this.missionCard = document.getElementById('mission-card');
@@ -45,6 +46,10 @@ export class HUD {
     this.missionTimer = document.getElementById('mission-timer');
     this.missionReward = document.getElementById('mission-reward');
     this.nitroFill = document.getElementById('nitro-fill');
+    this.fuelFill = document.getElementById('fuel-fill'); // Phase 8
+    this.fuelLine = document.getElementById('fuel-line');
+    this.staminaFill = document.getElementById('stamina-fill');
+    this.staminaLine = document.getElementById('stamina-line');
     this.minimap = document.getElementById('minimap');
     // Backing store MUST match world size (1px per tile, like the base
     // canvas). It was left at the HTML default 208x148, so the 320x224
@@ -104,6 +109,7 @@ export class HUD {
     );
     this._updateSpeed(player);
     this._updateNitro(player);
+    this._updateFuelStamina(player);
     this._updateDrift(player);
     this._updateWanted(wanted);
     this._updateCash(economy);
@@ -156,7 +162,10 @@ export class HUD {
   }
 
   _updateSpeed(player) {
-    const kmh = Math.round(Math.abs(player.speed) * SPEED_FACTOR);
+    // On foot the px/s -> km/h car factor would show a 59 km/h sprint;
+    // a running human tops out near 12 km/h in this scale.
+    const factor = player.isPlayerCharacter ? 0.062 : SPEED_FACTOR;
+    const kmh = Math.round(Math.abs(player.speed) * factor);
     if (kmh !== this.displaySpeed) {
       this.displaySpeed = kmh;
       if (this.speedNumber) {
@@ -175,7 +184,9 @@ export class HUD {
         this.speedFill.style.background = frac < 0.5 ? '#7ee08a' : frac < 0.82 ? '#ffd23c' : '#ff7a66';
       }
     }
-    const gear = player.speed < -2 ? 'R' : player.speed > 2 ? 'D' : 'N';
+    const gear = player.isPlayerCharacter
+      ? (player.running ? 'RUN' : player.speed > 4 ? 'WALK' : 'FOOT')
+      : player.speed < -2 ? 'R' : player.speed > 2 ? 'D' : 'N';
     if (gear !== this.displayGear) {
       this.displayGear = gear;
       if (this.gearValue) {
@@ -183,6 +194,24 @@ export class HUD {
         this.gearValue.style.background =
           gear === 'R' ? '#e8654f' : gear === 'N' ? '#8d938d' : '#f0b34c';
       }
+    }
+  }
+
+  /** Phase 8: fuel gauge (driving) / stamina bar (on foot). */
+  _updateFuelStamina(player) {
+    const onFoot = !!player.isPlayerCharacter;
+    if (this.staminaLine) this.staminaLine.hidden = !onFoot;
+    if (this.fuelLine) this.fuelLine.hidden = onFoot;
+    if (onFoot) {
+      if (this.staminaFill) {
+        const frac = Math.max(0, Math.min(1, (player.stamina ?? 100) / 100));
+        this.staminaFill.style.width = `${Math.round(frac * 100)}%`;
+        this.staminaFill.style.background = frac < 0.25 ? '#ff7a66' : frac < 0.5 ? '#ffd23c' : '#7ee08a';
+      }
+    } else if (this.fuelFill && typeof player.fuelFraction === 'number') {
+      const frac = Math.max(0, Math.min(1, player.fuelFraction));
+      this.fuelFill.style.width = `${Math.round(frac * 100)}%`;
+      this.fuelFill.style.background = frac < 0.12 ? '#ff5a4c' : frac < 0.3 ? '#ffd23c' : '#f0b34c';
     }
   }
 
@@ -310,6 +339,15 @@ export class HUD {
     ctx.fillRect(-1, -3.2, 2, 2);
     ctx.restore();
 
+    // Phase 8 functional-location blips (gas/garage/hospital/dealer/safe).
+    const LOC_COLOURS = { gas: '#ffd23c', garage: '#5aa8ff', hospital: '#ff6b81', dealership: '#c792ff', safehouse: '#7ee08a' };
+    for (const loc of this.world.locations || []) {
+      const colour = LOC_COLOURS[loc.kind];
+      if (!colour) continue;
+      ctx.fillStyle = colour;
+      ctx.fillRect(loc.x / ts - 0.7, loc.y / ts - 0.7, 1.6, 1.6);
+    }
+
     // Mission marker blip (green = pickup, amber = dropoff).
     if (missionMarker) {
       const mx = missionMarker.x / ts;
@@ -368,6 +406,18 @@ export class HUD {
     } else {
       this.fpsCounter.hidden = true;
     }
+  }
+
+  /** Phase 7 interaction prompt ("[E] Enter Sedan · KXQ-427"). */
+  setInteractPrompt(text) {
+    if (!this.interactPrompt) return;
+    if (!text) {
+      if (!this.interactPrompt.hidden) this.interactPrompt.hidden = true;
+      return;
+    }
+    const label = `[E] ${text}`;
+    if (this.interactPrompt.textContent !== label) this.interactPrompt.textContent = label;
+    if (this.interactPrompt.hidden) this.interactPrompt.hidden = false;
   }
 
   showToast(text, duration = 1.6) {

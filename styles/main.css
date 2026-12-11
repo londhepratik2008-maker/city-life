@@ -405,7 +405,9 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
+  min-width: 20px;
+  padding: 0 5px;
+  box-sizing: border-box;
   height: 18px;
   background: var(--accent);
   color: #10151b;
@@ -504,6 +506,104 @@ body {
 #toast.show {
   opacity: 1;
   transform: translate(-50%, 0);
+}
+
+/* Phase 7: interaction prompt + shop panel */
+#interact-prompt {
+  position: absolute;
+  left: 50%;
+  bottom: 92px;
+  transform: translateX(-50%);
+  z-index: 7;
+  padding: 7px 14px;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid rgba(240, 179, 76, 0.55);
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+#shop-panel, #location-panel {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 12;
+  width: 300px;
+  padding: 18px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.4);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#shop-panel .shop-title, #location-panel .shop-title {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+}
+
+#shop-panel .shop-cash-row, #location-panel .shop-cash-row {
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: var(--ink-dim);
+}
+
+#shop-panel .shop-cash-row span, #location-panel .shop-cash-row span {
+  color: #7ee08a;
+  font-weight: 700;
+}
+
+.shop-btn {
+  appearance: none;
+  border: 1px solid var(--panel-line);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  padding: 10px 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.shop-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: rgba(240, 179, 76, 0.16);
+}
+
+.shop-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.shop-btn.secondary {
+  text-align: center;
+  color: var(--ink-dim);
+}
+
+#shop-message, #location-message {
+  min-height: 18px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--accent-2);
+}
+
+#location-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#location-panel {
+  max-height: 88vh;
+  overflow-y: auto;
 }
 
 /* --------------------------------------------------------------- loading */
@@ -702,7 +802,7 @@ body {
 #mission-card {
   position: absolute;
   left: 18px;
-  bottom: 152px;
+  bottom: 224px; /* clear of the (taller, Phase 7) controls card below it */
   z-index: 5;
   width: 252px;
   padding: 11px 13px 10px;
@@ -800,6 +900,14 @@ body {
 #nitro-fill.active {
   background: linear-gradient(90deg, #ff9a3c, #ffd23c, #39d5ff);
   box-shadow: 0 0 10px rgba(57, 213, 255, 0.8);
+}
+
+/* Phase 8 fuel + stamina bars (same track chrome as nitro) */
+#fuel-fill, #stamina-fill {
+  height: 100%;
+  width: 100%;
+  background: #f0b34c;
+  transition: width 0.08s linear;
 }
 
 /* ------------------------------------------------------------ Phase 5 UI --- */

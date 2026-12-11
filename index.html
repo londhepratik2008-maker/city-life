@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0b1016" />
-    <title>CITY LIFE — Phase 6</title>
+    <title>CITY LIFE — Phase 10</title>
     <link rel="stylesheet" href="styles/main.css" />
   </head>
   <body>
@@ -16,7 +16,7 @@
       <header id="hud-top">
         <div class="brand-block">
           <div class="brand">CITY<span>LIFE</span></div>
-          <div class="phase-tag">LIVING CITY · PEDESTRIANS &amp; NPCs</div>
+          <div class="phase-tag">LIVING CITY · ON FOOT &amp; DRIVING</div>
         </div>
 
         <div id="location-chip" aria-live="polite">
@@ -62,14 +62,15 @@
         </div>
         <div class="controls-help">
           <span>Accelerate · Brake/Reverse · Steer</span>
-          <span class="reset-line"><span class="key wide">SHIFT</span> Nitro boost</span>
+          <span class="reset-line"><span class="key wide">SHIFT</span> Nitro boost · Run on foot</span>
           <span class="reset-line"><span class="key wide">SPACE</span> Handbrake / drift</span>
+          <span class="reset-line"><span class="key mini">E</span> Enter / exit vehicle · Use door</span>
           <span class="reset-line"><span class="key mini">R</span> Reset car</span>
         </div>
       </div>
 
       <div id="mission-card" hidden>
-        <div class="mission-title">DELIVERY MISSION</div>
+        <div class="mission-title">MISSION</div>
         <div id="mission-status"></div>
         <div class="mission-row">
           <span id="mission-timer"></span>
@@ -86,6 +87,14 @@
           <span class="nitro-label">NITRO · SHIFT</span>
           <div class="nitro-track"><div id="nitro-fill"></div></div>
         </div>
+        <div class="nitro-line" id="fuel-line">
+          <span class="nitro-label">FUEL</span>
+          <div class="nitro-track"><div id="fuel-fill"></div></div>
+        </div>
+        <div class="nitro-line" id="stamina-line" hidden>
+          <span class="nitro-label">STAMINA · SHIFT RUN</span>
+          <div class="nitro-track"><div id="stamina-fill"></div></div>
+        </div>
         <div id="drift-flag" aria-hidden="true">DRIFT</div>
       </div>
 
@@ -96,6 +105,28 @@
       <div id="debug-panel" hidden></div>
 
       <div id="toast" role="status" aria-live="polite"></div>
+
+      <!-- Phase 7: contextual interaction prompt + shop panel -->
+      <div id="interact-prompt" hidden></div>
+
+      <div id="shop-panel" hidden role="dialog" aria-label="Shop">
+        <div class="shop-title" id="shop-title">SHOP</div>
+        <div class="shop-cash-row">CASH <span id="shop-cash">$0</span></div>
+        <button class="shop-btn" data-shop-item="repair">Repair vehicle — $120</button>
+        <button class="shop-btn" data-shop-item="nitro">Refill nitro — $40</button>
+        <button class="shop-btn" data-shop-item="tuneup">Full tune-up (repair + nitro) — $250</button>
+        <div id="shop-message" role="status"></div>
+        <button class="shop-btn secondary" id="shop-close">Leave (E)</button>
+      </div>
+
+      <!-- Phase 8: functional-location panel (gas/garage/hospital/...) -->
+      <div id="location-panel" hidden role="dialog" aria-label="Location">
+        <div class="shop-title" id="location-title">LOCATION</div>
+        <div class="shop-cash-row">CASH <span id="location-cash">$0</span></div>
+        <div id="location-actions"></div>
+        <div id="location-message" role="status"></div>
+        <button class="shop-btn secondary" id="location-close">Leave (E)</button>
+      </div>
 
       <div id="race-card" hidden>
         <div class="race-title">TIME TRIAL</div>
@@ -122,7 +153,7 @@
             <div><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> / arrows — drive</div>
             <div><span class="key wide">SPACE</span> handbrake (drift refills nitro)</div>
             <div><span class="key wide">SHIFT</span> nitro boost</div>
-            <div><span class="key">T</span> time trial · <span class="key">P</span> pause · <span class="key">M</span> mute</div>
+            <div><span class="key mini">E</span> enter / exit · <span class="key">T</span> time trial · <span class="key">P</span> pause · <span class="key">M</span> mute</div>
             <div class="menu-cheat-hint">Psst… old-school racers know a certain word calms the cops.</div>
           </div>
         </div>

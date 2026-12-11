@@ -153,6 +153,14 @@ export class TrafficVehicle {
     this.brake = 0;
     this.cruiseDistance = 0;
     this.spawnAge = 0;
+    this.playerControlled = false; // Phase 7 possession: AI must skip this frame
+    this.parkedByPlayer = false;
+    this._parkedOwned = false; // Phase 10 pooled reuse must forget ownership parking
+    this._storageId = null;
+    this._upgrades = null;
+    this._parkedOwned = false; // Phase 10: parked owned vehicle awaiting its owner
+    this._storageId = null;
+    this._upgrades = null;
 
     this.targetTile = null;
     this._stuckTimer = 0;
