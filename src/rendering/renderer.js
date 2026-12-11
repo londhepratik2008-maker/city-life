@@ -25,6 +25,13 @@ export class Renderer {
     this._carImage = this.props.getPlayerCar();
     this._sortBuffer = [];
     this._drawCount = 0;
+    // Phase 11 weather rendering state (drops are viewport-normalized).
+    this._weather = null;
+    this._lighting = { night: 0, dawn: 0, dusk: 0 };
+    this._rainDrops = Array.from({ length: 170 }, () => ({
+      x: Math.random(), y: Math.random(), len: 0.02 + Math.random() * 0.03, speed: 0.7 + Math.random() * 0.7,
+    }));
+    this._fogSprite = null;
   }
 
   resize(width, height, dpr) {
@@ -43,7 +50,9 @@ export class Renderer {
   }
 
   render(state) {
-    const { camera, player, traffic, time, effects, missionMarker, airTraffic, trafficLights, pedestrians, playerDamage, playerVehicle = null, character = null } = state;
+    const { camera, player, traffic, time, effects, missionMarker, airTraffic, trafficLights, pedestrians, playerDamage, playerVehicle = null, character = null, weather = null, lighting = null, collectibles = [] } = state;
+    this._weather = weather; // Phase 11
+    this._lighting = lighting || { night: 0, dawn: 0, dusk: 0 };
     this._playerVehicle = playerVehicle; // Phase 7: TrafficVehicle being driven, or null (own car)
     this._playerDamage = playerDamage || 0;
     const ctx = this.ctx;
@@ -67,6 +76,8 @@ export class Renderer {
     this._drawGround(ctx, view, offsetX, offsetY, time);
     this._drawShoreFoam(ctx, view, offsetX, offsetY, time);
     this._drawWaterShimmer(ctx, view, offsetX, offsetY, time);
+    this._drawWetRoads(ctx, view, offsetX, offsetY); // Phase 11 wet-road sheen
+    this._drawCollectibles(ctx, view, offsetX, offsetY, time, collectibles); // Phase 12 stashes
     this._drawParkingLots(ctx, view, offsetX, offsetY);
     this._drawRoadMarkings(ctx, view, offsetX, offsetY);
     if (effects) effects.drawSkidMarks(ctx, offsetX, offsetY, view);
@@ -79,6 +90,136 @@ export class Renderer {
     if (airTraffic && airTraffic.length) {
       this._drawAirTraffic(ctx, offsetX, offsetY, time, airTraffic);
     }
+    this._drawWeather(ctx, time); // Phase 11 rain/fog/thunder over the world
+  }
+
+  /** Phase 11: rain-darkened road sheen + sky reflections. */
+  _drawWetRoads(ctx, view, offsetX, offsetY) {
+    const wet = this._weather?.wetness || 0;
+    if (wet < 0.04) return;
+    const ts = this.world.tileSize;
+    const startX = Math.max(0, Math.floor(view.left / ts));
+    const endX = Math.min(this.world.width - 1, Math.floor(view.right / ts));
+    const startY = Math.max(0, Math.floor(view.top / ts));
+    const endY = Math.min(this.world.height - 1, Math.floor(view.bottom / ts));
+    ctx.fillStyle = `rgba(10,16,24,${(0.22 * wet).toFixed(3)})`;
+    for (let ty = startY; ty <= endY; ty += 2) {
+      for (let tx = startX; tx <= endX; tx += 2) {
+        if (this.world.tileAt(tx, ty) !== 3) continue; // ROAD
+        ctx.fillRect(tx * ts - offsetX, ty * ts - offsetY, ts, ts);
+      }
+    }
+    // Sky-reflection streaks, pseudo-random per tile.
+    ctx.fillStyle = `rgba(190,225,255,${(0.13 * wet).toFixed(3)})`;
+    for (let ty = startY; ty <= endY; ty++) {
+      for (let tx = startX; tx <= endX; tx++) {
+        if (this.world.tileAt(tx, ty) !== 3) continue;
+        const hsh = ((tx * 73856093) ^ (ty * 19349663)) >>> 0;
+        if (hsh % 3 !== 0) continue;
+        const sx = tx * ts - offsetX + (hsh % 24);
+        const sy = ty * ts - offsetY + ((hsh >> 3) % 26);
+        ctx.fillRect(sx, sy, 10 + (hsh % 14), 2);
+      }
+    }
+  }
+
+  /** Phase 12: glowing cash-stash markers for uncollected points. */
+  _drawCollectibles(ctx, view, offsetX, offsetY, time, items) {
+    if (!items || !items.length) return;
+    const pulse = 0.6 + 0.4 * Math.sin(time * 4);
+    for (const p of items) {
+      const x = Math.round(p.x - offsetX);
+      const y = Math.round(p.y - offsetY);
+      if (x < -30 || y < -30 || x > view.w + 30 || y > view.h + 30) continue;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.fillStyle = `rgba(255,210,60,${0.25 * pulse})`;
+      ctx.beginPath();
+      ctx.arc(0, 0, 10 + 3 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#8a6a1f';
+      ctx.fillRect(-6, -4, 12, 9);
+      ctx.fillStyle = '#ffd23c';
+      ctx.fillRect(-6, -4, 12, 3);
+      ctx.fillRect(-1, -4, 2, 9);
+      ctx.restore();
+    }
+  }
+
+  /** Phase 11: thunder flash, rain streaks, drifting fog banks. */
+  _drawWeather(ctx, time) {
+    const w = this._weather;
+    if (!w) return;
+    const width = this.width;
+    const height = this.height;
+    if (w.thunderFlash > 0.02) {
+      ctx.fillStyle = `rgba(220,230,255,${(w.thunderFlash * 0.28).toFixed(3)})`;
+      ctx.fillRect(0, 0, width, height);
+    }
+    const rainAmt = w.rain || 0;
+    if (rainAmt > 0.03) {
+      const count = Math.floor(this._rainDrops.length * Math.min(1, rainAmt));
+      ctx.strokeStyle = `rgba(190,225,255,${(0.35 * rainAmt + 0.08).toFixed(3)})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let i = 0; i < count; i++) {
+        const d = this._rainDrops[i];
+        const y = (((d.y + time * d.speed) % 1) + 1) % 1 * height;
+        const x = (((d.x + time * 0.03) % 1) + 1) % 1 * width;
+        const len = d.len * height;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - len * 0.18, y + len);
+      }
+      ctx.stroke();
+    }
+    const fogAmt = w.fog || 0;
+    if (fogAmt > 0.03) {
+      if (!this._fogSprite && typeof document !== 'undefined' && typeof ctx.createRadialGradient === 'function') {
+        try {
+          const c = document.createElement('canvas');
+          c.width = 256; c.height = 256;
+          const fc = c.getContext('2d');
+          const grad = fc.createRadialGradient(128, 128, 10, 128, 128, 128);
+          grad.addColorStop(0, 'rgba(235,242,248,0.85)');
+          grad.addColorStop(1, 'rgba(235,242,248,0)');
+          fc.fillStyle = grad;
+          fc.fillRect(0, 0, 256, 256);
+          this._fogSprite = c;
+        } catch { /* fog sprite optional */ }
+      }
+      const sprite = this._fogSprite;
+      ctx.save();
+      for (let i = 0; i < 7; i++) {
+        const drift = ((time * (6 + i * 2) + i * 271) % (width + 700)) - 350;
+        const fy = (i / 7) * height + Math.sin(time * 0.11 + i * 2.1) * 26;
+        const fw = 420 + (i % 3) * 160;
+        ctx.globalAlpha = fogAmt * 0.16;
+        if (sprite) ctx.drawImage(sprite, drift - fw / 2, fy - fw / 4, fw, fw / 2);
+        else { ctx.fillStyle = 'rgba(235,242,248,0.10)'; ctx.fillRect(drift - fw / 2, fy - 30, fw, 60); }
+      }
+      // Edge haze so distance reads foggy even between banks.
+      ctx.globalAlpha = fogAmt * 0.10;
+      ctx.fillStyle = '#cfe0ec';
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+    }
+  }
+
+  /** Phase 11 night headlight beam (local coords, front = -y). */
+  _drawHeadlights(ctx, dh, night) {
+    if (night < 0.2) return;
+    const len = 64 * night + 20;
+    ctx.fillStyle = `rgba(255,240,180,${(0.10 * night).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.moveTo(-13, -dh / 2);
+    ctx.lineTo(13, -dh / 2);
+    ctx.lineTo(26, -dh / 2 - len);
+    ctx.lineTo(-26, -dh / 2 - len);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = `rgba(255,248,205,${(0.16 * night).toFixed(3)})`;
+    ctx.fillRect(-13, -dh / 2 - 4, 8, 4);
+    ctx.fillRect(5, -dh / 2 - 4, 8, 4);
   }
 
   /* -------------------------------------------------------- traffic lights */
@@ -471,7 +612,10 @@ export class Renderer {
       const sector = ((Math.round(heading / (Math.PI / 2)) % 4) + 4) % 4;
       const row = [2, 0, 1, 3][sector]; // right, down, left, up
       const frame = ped.moving ? Math.floor((ped.walkCycle || 0) / 12) % 4 : 0;
-      const bob = ped.moving ? Math.sin(ped.bobPhase * 2.2) * 0.8 : 0;
+      // Phase 15: idle breathing sway when standing still.
+      const bob = ped.moving
+        ? Math.sin(ped.bobPhase * 2.2) * 0.8
+        : Math.sin(performance.now() / 900 + (ped.variant || 0)) * 0.5;
       ctx.drawImage(
         image,
         frame * 48, row * 64, 48, 64,
@@ -611,7 +755,21 @@ export class Renderer {
     ctx.restore();
 
     ctx.rotate(vehicle.angle);
+    // Phase 15 body pitch: squat under acceleration, dive under braking.
+    const lean = (vehicle.throttle ? 0.025 : 0) - (vehicle.brake ? 0.02 : 0);
+    if (lean) ctx.scale(1, 1 + lean);
+    this._drawHeadlights(ctx, dh, this._lighting?.night || 0); // Phase 11
     ctx.drawImage(image, -Math.round(dw / 2), -Math.round(dh / 2), dw, dh);
+    // Phase 13 breakdown hazard blinkers.
+    if (vehicle.hazards && Math.floor(performance.now() / 450) % 2 === 0) {
+      ctx.fillStyle = '#ffb04c';
+      ctx.beginPath();
+      ctx.arc(-dw * 0.22, -dh / 2 + 3, 2.6, 0, Math.PI * 2);
+      ctx.arc(dw * 0.22, -dh / 2 + 3, 2.6, 0, Math.PI * 2);
+      ctx.arc(-dw * 0.22, dh / 2 - 3, 2.6, 0, Math.PI * 2);
+      ctx.arc(dw * 0.22, dh / 2 - 3, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Police livery overlay (Phase 4): white band only on generic cars;
     // the police sprites already carry their own paintwork.
@@ -784,6 +942,14 @@ export class Renderer {
       ctx.restore();
     } else if (info.anchor === 'center') {
       ctx.drawImage(image, x - Math.round(dw / 2), y - Math.round(dh / 2), dw, dh);
+    } else if (prop.type === 'tree' || prop.type === 'palm') {
+      // Phase 15 environmental animation: gentle canopy sway about the base.
+      const sway = Math.sin(performance.now() / 1500 + x * 0.013 + y * 0.007) * 0.03;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(sway);
+      ctx.drawImage(image, -Math.round(dw / 2), -dh, dw, dh);
+      ctx.restore();
     } else {
       ctx.drawImage(image, x - Math.round(dw / 2), y - dh, dw, dh);
     }
@@ -810,6 +976,9 @@ export class Renderer {
     ctx.restore();
 
     ctx.rotate(player.angle);
+    const playerLean = (player.throttle ? 0.03 : 0) - (player.braking ? 0.022 : 0);
+    if (playerLean) ctx.scale(1, 1 + playerLean);
+    this._drawHeadlights(ctx, dh, this._lighting?.night || 0); // Phase 11
     ctx.drawImage(image, -Math.round(dw / 2), -Math.round(dh / 2), dw, dh);
 
     // Brake / reverse lights sit on the sprite's rear edge.

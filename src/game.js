@@ -3,7 +3,7 @@ import { clamp, lerp } from './core/math.js';
 import { createWorld } from './world/world.js';
 import { Renderer } from './rendering/renderer.js';
 import { Camera } from './rendering/camera.js';
-import { InputManager } from './input/inputManager.js';
+import { InputManager, DEFAULT_BINDINGS } from './input/inputManager.js';
 import { PlayerCar } from './player/playerCar.js';
 import { EffectsManager } from './effects/effectsManager.js';
 import { HUD } from './ui/hud.js';
@@ -20,6 +20,10 @@ import { PedestrianManager } from './traffic/PedestrianManager.js';
 import { IncidentManager } from './traffic/IncidentManager.js';
 import { stopLinePoint } from './traffic/LaneFollowing.js';
 import { MissionManager } from './gameplay/missionManager.js';
+import { SaveManager } from './gameplay/saveSystem.js';
+import { RadioManager } from './audio/radioManager.js';
+import { SettingsPanel } from './ui/settingsPanel.js';
+import { TutorialManager } from './gameplay/tutorial.js';
 import { MissionSystem } from './gameplay/missionSystem.js';
 import { RaceManager } from './gameplay/raceManager.js';
 import { loadSave, storeSave } from './gameplay/saveData.js';
@@ -32,7 +36,13 @@ import { designateLocations, locationTitle, DEALER_MODELS } from './gameplay/loc
 import { VehicleOwnershipManager } from './gameplay/vehicleOwnership.js';
 import { PatrolDuty } from './gameplay/patrolDuty.js';
 import { GROUND_TYPES } from './traffic/vehicleCatalog.js';
-import { TrafficVehicle } from './traffic/trafficVehicle.js';
+import { TrafficVehicle, HEADING_VEC, HEADING_ANGLES } from './traffic/trafficVehicle.js';
+import { WorldActivityManager } from './gameplay/randomEvents.js';
+import { shouldExplode, isBurning, blastDamageAt, BLAST_RADIUS } from './effects/explosions.js';
+import { WeatherManager, lightingAt, isBusinessOpen, businessLabel } from './gameplay/weatherManager.js';
+import { AmbientAudio } from './audio/ambientAudio.js';
+import { PlayerProgression } from './gameplay/progression.js';
+import { CollectibleManager } from './gameplay/collectibles.js';
 
 const REPAINT_COLORS = [null, '#3fa7d6', '#e8c832', '#58b368', '#b565d8', '#f2f2f2', '#222831', '#ff7a1a'];
 const REPAINT_NAMES = ['Stock', 'Blue', 'Yellow', 'Green', 'Purple', 'White', 'Black', 'Orange'];
@@ -48,10 +58,16 @@ export class Game {
 
     this.world = createWorld({ width: CONFIG.world.width, height: CONFIG.world.height });
     designateLocations(this.world); // Phase 8 functional buildings (before HUD minimap)
-    this.input = new InputManager();
+    // Phase 14: persistence (slots/settings) loads before input/audio.
+    this.saveManager = new SaveManager();
+    this.settings = this.saveManager.settings;
+    this._tutorialFlags = { panel: false, saved: false };
+    this._autoDprCap = 2;
+    this._qualityT = 0;
+    this.input = new InputManager({ ...DEFAULT_BINDINGS, ...(this.settings.keys || {}) });
     this.player = new PlayerCar(this.world);
     this.camera = new Camera(this.world, 1, 1);
-    this.effects = new EffectsManager(this.world);
+    this.effects = new EffectsManager(this.world, assets);
     // Centralized vehicle population registry shared by civilian traffic,
     // police and aircraft (separate counters, protected pursuit vehicles).
     this.population = new VehiclePopulationManager();
@@ -91,7 +107,16 @@ export class Game {
     // playerController.js for the possession sync design.
     this.controller = new PlayerController(this.world, this.player, {
       onToast: (text, dur) => this.hud.showToast(text, dur),
-      onShopOpen: (building) => this.shop.open(building),
+      onShopOpen: (building) => {
+        const hour = this.traffic.clock ? this.traffic.clock.hour : 12;
+        if (!isBusinessOpen('shop', hour)) {
+          this.controller.closeShop();
+          this.hud.showToast(`${buildingName(building).toUpperCase()} IS CLOSED — OPENS 09:00`, 2);
+          return;
+        }
+        this._tutorialFlags.panel = true;
+        this.shop.open(building);
+      },
       onEnterVehicle: (v) => {
         // Phase 10: entering a vehicle applies ITS ownership record
         // (upgrades/paint/fuel/damage); unowned cars run stock setup.
@@ -140,6 +165,8 @@ export class Game {
           this.storage.setActive(own.id);
           this.storage.applyToPlayerCar(own, this.player);
           this.playerDamage = own.damage || 0;
+          this.player._exploded = (own.damage || 0) >= 100;
+          this.player.wrecked = (own.damage || 0) >= 100;
         } else {
           const own = this.storage.ownRecord();
           this.storage.captureFromPlayerCar(own, this.player, this.playerDamage, odoDelta);
@@ -166,32 +193,28 @@ export class Game {
       onClose: () => { this._clearPreview(); this.controller.closeShop(); },
     });
     this.storage = new VehicleOwnershipManager(); // Phase 10 ownership registry
+    // Phase 11/12: weather (on the existing clock), progression, collectibles.
+    this.weather = new WeatherManager();
+    this._weatherState = this.weather.getState();
+    this.progression = new PlayerProgression();
+    this.collectibles = new CollectibleManager(this.world);
     this.patrol = new PatrolDuty();
     this.displayVehicles = []; // dealership previews (render-only)
     this._openTarget = null;
     this._previewVehicle = null;
 
     // Phase 5: time-trial racing, engine audio, main menu / pause.
-    this._saveData = loadSave();
-    // Phase 8 safehouse save: restore progression (cash/upgrades/storage/pos).
-    if (this._saveData.cash != null) this.economy.cash = this._saveData.cash;
-    this.storage.load(this._saveData.storage || []);
-    // Phase 10: merge pre-ownership top-level save fields into the own-car
-    // record, then mirror the own record onto the PlayerCar body.
+    // Phase 14: active slot data (migrated from legacy on first boot)
+    // merged over legacy defaults; legacy best-lap wins if newer.
     {
-      const ownRec = this.storage.ownRecord();
-      ownRec.upgrades.engine = Math.max(ownRec.upgrades.engine, this._saveData.engineLevel || 0);
-      ownRec.upgrades.tires = Math.max(ownRec.upgrades.tires, this._saveData.tireLevel || 0);
-      if (!ownRec.customColor && this._saveData.customColor) ownRec.customColor = this._saveData.customColor;
-      if (this._saveData.fuel != null) ownRec.fuel = this._saveData.fuel;
-      this.storage.applyToPlayerCar(ownRec, this.player);
-      this.playerDamage = ownRec.damage || 0;
+      const legacyData = loadSave();
+      const slotData = this.saveManager.loadActive().data || {};
+      this._saveData = { ...legacyData, ...slotData };
+      if (legacyData.bestLapMs && (!slotData.bestLapMs || legacyData.bestLapMs < slotData.bestLapMs)) {
+        this._saveData.bestLapMs = legacyData.bestLapMs;
+      }
     }
-    if (this._saveData.playerPos) {
-      const sp = this._saveData.playerPos;
-      this.player.placeAt(sp.x, sp.y, sp.angle || 0);
-      this.controller.resetOnFootToVehicle();
-    }
+    this._applySaveData(this._saveData);
     this.race = new RaceManager(this.world, {
       roadGraph: this.police.graph,
       onNotify: (text, duration) => this.hud.showToast(text, duration),
@@ -206,13 +229,61 @@ export class Game {
         raceManager: this.race,
         roadGraph: this.police.graph,
         onNotify: (text, duration) => this.hud.showToast(text, duration),
-        onMissionEvent: (kind, mission) => this.wantedResponse.missionEvent(kind, mission),
+        onMissionEvent: (kind, mission) => {
+          this.wantedResponse.missionEvent(kind, mission);
+          if (kind === 'complete') this._onMissionXp(mission);
+        },
         apiProvider: CONFIG.missionsFramework?.apiProvider || null,
       });
       this.missions.load(this._saveData.missions);
     }
+    // Phase 13: random world events/activities director (services into
+    // traffic, race, incidents and weather live on Game below).
+    this.worldEvents = new WorldActivityManager(this.world, {
+      onToast: (text, dur) => this.hud.showToast(text, dur),
+      onReward: (cash, xp, label) => {
+        this.economy.earn(cash, 'worldEvent');
+        this._gainXp(xp);
+      },
+      services: {
+        startRace: (player) => {
+          const ok = this.race.start(player);
+          return { ok, total: this.race.checkpoints.length };
+        },
+        spawnCongestion: (player) => this._spawnCongestion(player),
+        releaseCongestion: (cars) => this._releaseCongestion(cars),
+        breakdown: (player) => this._breakdownCar(player),
+        fixBreakdown: (v) => this._releaseBrokenCar(v, true),
+        releaseBreakdown: (v) => this._releaseBrokenCar(v, false),
+        spawnSpecial: (player) => this._spawnSpecialVehicle(player),
+        despawnSpecial: (v) => this._despawnSpecialVehicle(v),
+        incident: (player) => this._incidentEvent(player),
+        setWeather: (kind, intensity) => this.weather.setKind(kind, intensity),
+      },
+    });
+    this.worldEvents.load(this._saveData.worldEvents);
     this.audio = new EngineAudio();
-    this.audio.setMuted(!!this._saveData.muted);
+    this.audio.setMuted(this.settings.muted);
+    this.ambient = new AmbientAudio(); // Phase 11 environmental sound
+    this.ambient.setMuted(this.settings.muted);
+    // Phase 15: radio + tutorial + settings panel.
+    this.radio = new RadioManager();
+    this.radio.setStationIndex(this.settings.radioStation);
+    this.radio.setVolume(this.settings.musicVolume * this.settings.masterVolume);
+    this.radio.setMuted(this.settings.muted);
+    this.tutorial = new TutorialManager({
+      onStep: (text) => this.hud.setTutorial(text),
+      onDone: () => { this.saveManager.saveSettings({ tutorialDone: true }); },
+    });
+    if (this.settings.tutorialDone) this.tutorial.done = true;
+    this.settingsPanel = new SettingsPanel({
+      getSettings: () => this.settings,
+      onChange: (patch) => this._applySettings(patch),
+      getBindings: () => this.input.bindings,
+      onKeybind: (action, code) => this._rebind(action, code),
+      onRadioNext: () => this._cycleRadio(),
+      getRadioLabel: () => this.radio.stationLabel(),
+    });
     this.started = false; // main menu shown until START ENGINE
     this.paused = false;
 
@@ -221,6 +292,25 @@ export class Game {
     this._pauseMenu = el('pause-menu');
     this._soundButtons = [el('sound-toggle-main'), el('sound-toggle-pause')].filter(Boolean);
     el('start-btn')?.addEventListener('click', () => this.beginPlay());
+    el('continue-btn')?.addEventListener('click', () => this.beginPlay());
+    el('settings-btn-main')?.addEventListener('click', () => this.settingsPanel.open());
+    el('settings-btn-pause')?.addEventListener('click', () => this.settingsPanel.open());
+    el('pause-save-btn')?.addEventListener('click', () => {
+      const res = this._saveGameProgress();
+      this.hud.showToast(res?.ok ? `SAVED TO SLOT ${this.settings.activeSlot}` : 'SAVE FAILED', 2);
+    });
+    el('tutorial-skip')?.addEventListener('click', () => this.tutorial.skip());
+    // Phase 14: main-menu save-slot status + continue visibility.
+    {
+      const info = this.saveManager.slotInfo(this.settings.activeSlot);
+      const cont = el('continue-btn');
+      if (cont && info.exists) cont.hidden = false;
+      const infoEl = el('save-info');
+      if (infoEl && info.exists) {
+        const when = info.savedAt ? new Date(info.savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+        infoEl.textContent = `Slot ${info.slot} · $${(info.cash || 0).toLocaleString('en-US')} · chapter ${info.storyChapter}${when ? ' · ' + when : ''}`;
+      }
+    }
     el('resume-btn')?.addEventListener('click', () => this.setPaused(false));
     for (const btn of this._soundButtons) {
       btn.addEventListener('click', () => this.toggleSound());
@@ -293,7 +383,7 @@ export class Game {
   resize() {
     const width = this.canvas.clientWidth || window.innerWidth;
     const height = this.canvas.clientHeight || window.innerHeight;
-    const dpr = Math.min(window.devicePixelRatio || 1, CONFIG.render.maxDpr);
+    const dpr = Math.min(window.devicePixelRatio || 1, this._effectiveDprCap ? this._effectiveDprCap() : CONFIG.render.maxDpr);
     this.renderer.resize(width, height, dpr);
     this.camera.setViewport(width, height);
   }
@@ -337,6 +427,23 @@ export class Game {
       // next update cycle once GO fires).
       if (!onFoot && !this.race.isCountingDown()) this.player.update(dt, this.input);
       this.controller.syncPossessed();
+      // Phase 11: weather on the existing clock; traffic slows in rain/fog.
+      {
+        const hourNow = this.traffic.clock ? this.traffic.clock.hour : 12;
+        const locNow = this.world.locationAtPixel(focal.x, focal.y);
+        this._weatherState = this.weather.update(dt, hourNow, locNow ? locNow.key : 'default');
+        this.traffic.weatherSpeedFactor = this._weatherState.trafficSpeedFactor;
+        // Phase 12: first-visit district XP + collectible stashes.
+        if (this.progression.visitDistrict(locNow?.key)) {
+          this._gainXp(15, `Discovered ${locNow.name}`);
+        }
+        const stash = this.collectibles.tryCollect(focal.x, focal.y);
+        if (stash) {
+          this.economy.earn(stash.reward, 'collectible');
+          this.progression.counters.collectibles++;
+          this._gainXp(10, `STASH FOUND +$${stash.reward}`);
+        }
+      }
       this.traffic.wantedLevel = this.wanted.level;
       this.traffic.update(dt, this.camera, focal);
       this.air.update(dt, this.camera);
@@ -379,6 +486,7 @@ export class Game {
         wantedLevel: this.wanted.level,
         playerSpeed: onFoot ? this.controller.character.speed : Math.abs(this.player.speed || 0),
         playerOnFoot: onFoot,
+        densityScale: this._weatherState?.pedDensityScale ?? 1, // Phase 11 rain/fog thins crowds
         lights: this.traffic.simulation ? this.traffic.simulation.lights : null,
         simTime: this.traffic.simulation ? this.traffic.simulation.simTime : 0,
       });
@@ -388,6 +496,7 @@ export class Game {
         groundVehicles: [...this.traffic.vehicles, ...this.police.vehicles],
       });
       if (!onFoot) this.police.collidePlayer(this.player);
+      this._checkCarFires(); // Phase 16 flames/detonations
       this.wanted.update(dt, { detected: this.police.anyCanSeePlayer() });
       this.missions.update(dt, this.player, {
         driving: this.controller.driving,
@@ -396,16 +505,35 @@ export class Game {
         wantedLevel: this.wanted.level,
       });
       this.race.update(dt, this.player);
+      // Phase 13: random world events (own lifecycle; never during missions).
+      this.worldEvents.update(dt, {
+        player: { x: focal.x, y: focal.y },
+        driving: this.controller.driving,
+        speed: Math.abs(this.player.speed || 0),
+        districtKey: this.world.locationAtPixel(focal.x, focal.y)?.key || 'default',
+        hour: this.traffic.clock ? this.traffic.clock.hour : 12,
+        tier: this.missions.progressionTier || 0,
+        weatherKind: this._weatherState?.kind || 'clear',
+        busy: !!this.missions.active || (this.race.phase !== 'idle' && this.race.phase !== 'finished'),
+        racePhase: this.race.phase,
+      });
       if (this.patrol.active && !onFoot) {
         const res = this.patrol.update(this.player.x, this.player.y);
         if (res.event === 'checkpoint') {
           this.economy.earn(res.reward, 'patrol');
+          this._gainXp(5);
           this.hud.showToast(`CHECKPOINT! +$${res.reward}`, 1.8);
         } else if (res.event === 'complete') {
           this.economy.earn(res.reward, 'patrol');
+          this._gainXp(25);
           this.hud.showToast(`PATROL COMPLETE! +$${res.reward}`, 2.4);
         }
       }
+      this.ambient.update(dt, {
+        weather: this._weatherState,
+        hour: this.traffic.clock ? this.traffic.clock.hour : 12,
+        districtKey: this.world.locationAtPixel(focal.x, focal.y)?.key || 'default',
+      });
       this.audio.update({
         speed: onFoot ? 0 : this.player.speed,
         throttle: onFoot ? false : this.player.throttle,
@@ -414,11 +542,33 @@ export class Game {
         nitroActive: onFoot ? false : this.player.nitroActive,
         collided: onFoot ? false : this.player.collided,
       });
+      this.radio.update(dt);
+      // Phase 15: collision sparks on impact edge + tutorial progression.
+      if (this.player.collided && !this._prevCollided) this.effects.spawnSparks(this.player.x, this.player.y, 12);
+      this._prevCollided = !!this.player.collided;
+      this.tutorial.update({
+        speed: Math.abs(this.player.speed || 0),
+        missionActive: !!this.missions.getState(),
+        onFoot,
+        onFootMoved: this.controller.character.walkCycle > 40,
+        panelOpened: this._tutorialFlags.panel,
+        saved: this._tutorialFlags.saved,
+      });
+    }
+    // Phase 15: accessibility shake gate + auto quality (DPR cap).
+    if (!this.settings.shake) this.camera.shake = 0;
+    if (this.settings.quality === 'auto') {
+      this._qualityT -= dt;
+      if (this._qualityT <= 0) {
+        this._qualityT = 4;
+        if (this.frameMs > 26 && (this._autoDprCap || 2) > 1) { this._autoDprCap = 1; this.resize(); }
+        else if (this.frameMs < 13.5 && (this._autoDprCap || 2) < 2) { this._autoDprCap = 2; this.resize(); }
+      }
     }
     this.camera.update(dt, this.controller.focal);
-    this.effects.update(dt, this.player.getEffectsTelemetry());
+    this.effects.update(dt, this.player.getEffectsTelemetry(), this._burningNow || []);
 
-    const marker = this.race.getMarker() || this.missions.getMarker() || this.patrol.marker();
+    const marker = this.race.getMarker() || this.missions.getMarker() || this.worldEvents.getMarker() || this.patrol.marker();
     this.renderer.render({
       time: this.elapsed,
       camera: this.camera,
@@ -444,12 +594,24 @@ export class Game {
         : null,
       pedestrians: this.pedestrians ? this.pedestrians.vehicles : [],
       playerDamage: this.playerDamage || 0,
+      weather: this.settings.reduceFlash ? { ...this._weatherState, thunderFlash: 0 } : this._weatherState,
+      lighting: lightingAt(this.traffic.clock ? this.traffic.clock.hour : 12),
+      collectibles: this.collectibles.points.filter((p) => !this.collectibles.isCollected(p.id)),
     });
 
     this._drawTimeOfDayTint();
 
     this.hud.setInteractPrompt(
       this.controller.shopOpen || !this.controller.prompt ? null : this.controller.prompt.label);
+    // Phase 11 weather chip (temperature from hour + weather).
+    {
+      const wx = this._weatherState;
+      if (wx) {
+        const hour = this.traffic.clock ? this.traffic.clock.hour : 12;
+        const temp = Math.round(19 + 6 * Math.sin(((hour - 6) / 24) * Math.PI * 2) - (wx.rain || 0) * 4 - (wx.fog || 0) * 2);
+        this.hud.setWeatherLabel(`${wx.kind.toUpperCase()} ${temp}°`);
+      }
+    }
     this.hud.update(dt, {
       player: this.controller.focal,
       camera: this.camera,
@@ -462,6 +624,7 @@ export class Game {
       policeVehicles: this.police.vehicles,
       airVehicles: this.air ? this.air.vehicles : [],
       race: this.race.getState(),
+      progression: this.progression,
     });
 
     // Development overlay (F3): spawn radii + population diagnostics.
@@ -664,14 +827,12 @@ export class Game {
   _drawTimeOfDayTint() {
     const clock = this.traffic?.clock;
     if (!clock) return;
-    const h = clock.hour;
-    let dark = 0;
-    if (h >= 19 || h < 5) dark = 0.34;
-    else if (h >= 17) dark = ((h - 17) / 2) * 0.34;
-    else if (h < 7) dark = (1 - (h - 5) / 2) * 0.34;
-    const warmDusk = Math.max(0, 1 - Math.abs(h - 18.5) / 1.6);
-    const warmDawn = Math.max(0, 1 - Math.abs(h - 6) / 1.6);
-    const warm = warmDusk * 0.15 + warmDawn * 0.1;
+    // Phase 11: shared lighting factors (same curve the renderer and
+    // headlights use) + storm gloom darkening.
+    const light = lightingAt(clock.hour);
+    const storm = this._weatherState?.storm || 0;
+    const dark = Math.min(0.55, light.night * 0.34 + storm * 0.18);
+    const warm = light.dusk * 0.15 + light.dawn * 0.1;
     if (dark <= 0.01 && warm <= 0.01) return;
     const ctx = this.canvas.getContext('2d');
     if (!ctx) return;
@@ -694,7 +855,10 @@ export class Game {
     this.started = true;
     if (this._mainMenu) this._mainMenu.hidden = true;
     this.audio.init();
-    this.audio.setMuted(!!this._saveData.muted);
+    this.ambient.init();
+    this.radio.init();
+    this._applySettings({}); // applies persisted volumes/mute/quality
+    if (!this.settings.tutorialDone) this.tutorial.start();
     this.hud.showToast('WASD OR ARROWS TO DRIVE', 2.4);
   }
 
@@ -703,6 +867,325 @@ export class Game {
     this.paused = !!paused;
     if (this._pauseMenu) this._pauseMenu.hidden = !this.paused;
     this.audio.setSuspended(this.paused);
+  }
+
+  /* ------------------------------------------- Phase 14 persistence -- */
+
+  /** Apply a flat save-data bag to all live systems (boot + slot load). */
+  _applySaveData(data) {
+    if (!data || typeof data !== 'object') return;
+    if (data.economy) this.economy.load(data.economy);
+    if (data.cash != null) this.economy.cash = data.cash;
+    this.progression.load(data.progression);
+    this.collectibles.load(data.collectibles);
+    this.storage.load(data.storage || []);
+    const ownRec = this.storage.ownRecord();
+    ownRec.upgrades.engine = Math.max(ownRec.upgrades.engine, data.engineLevel || 0);
+    ownRec.upgrades.tires = Math.max(ownRec.upgrades.tires, data.tireLevel || 0);
+    if (!ownRec.customColor && data.customColor) ownRec.customColor = data.customColor;
+    if (data.fuel != null) ownRec.fuel = data.fuel;
+    this.storage.applyToPlayerCar(ownRec, this.player);
+    this.playerDamage = ownRec.damage || 0;
+    if (data.playerPos) {
+      this.player.placeAt(data.playerPos.x, data.playerPos.y, data.playerPos.angle || 0);
+      this.controller?.resetOnFootToVehicle();
+    }
+    if (this.missions?.load) this.missions.load(data.missions);
+    if (this.worldEvents?.load) this.worldEvents.load(data.worldEvents);
+    if (this.race && Number.isFinite(data.bestLapMs) && data.bestLapMs > 0) {
+      this.race.bestLapMs = Math.max(this.race.bestLapMs || 0, data.bestLapMs);
+    }
+  }
+
+  _effectiveDprCap() {
+    if (this.settings.quality === 'low') return 1;
+    if (this.settings.quality === 'high') return 2;
+    return this._autoDprCap || 2;
+  }
+
+  _applySettings(patch) {
+    this.settings = this.saveManager.saveSettings(patch);
+    const s = this.settings;
+    this.audio?.setMuted(s.muted);
+    this.audio?.setMasterVolume(s.masterVolume);
+    this.audio?.setEngineVolume(s.engineVolume);
+    this.ambient?.setMuted(s.muted);
+    this.ambient?.setVolumes(s.masterVolume, s.ambientVolume);
+    this.radio?.setMuted(s.muted);
+    this.radio?.setVolume(s.musicVolume * s.masterVolume);
+    this.radio?.setStationIndex(s.radioStation);
+    this.resize();
+    return s;
+  }
+
+  _rebind(action, code) {
+    this.input.bindings[action] = [code];
+    const keys = { ...(this.settings.keys || {}), [action]: [code] };
+    this.saveManager.saveSettings({ keys });
+    this.settings = this.saveManager.settings;
+    this.hud.showToast(`${action.toUpperCase()} → ${code.replace(/^Key/, '')}`, 1.6);
+  }
+
+  _cycleRadio() {
+    const label = this.radio.nextStation();
+    this.saveManager.saveSettings({ radioStation: this.radio.stationIndex });
+    this.settings = this.saveManager.settings;
+    this.hud.showToast(`RADIO: ${label.toUpperCase()}`, 1.6);
+    return label;
+  }
+
+  _loadSlot(n) {
+    const loaded = this.saveManager.loadSlot(n);
+    if (!loaded.data) {
+      this.hud.showToast(`SLOT ${n} IS EMPTY`, 1.8);
+      return false;
+    }
+    this.saveManager.saveSettings({ activeSlot: n });
+    this.settings = this.saveManager.settings;
+    if (this.race && this.race.phase !== 'idle') this.race.abort();
+    if (this.worldEvents?.active) {
+      this.worldEvents._cleanup(this.worldEvents.active, false);
+      this.worldEvents.active = null;
+    }
+    if (this.missions) this.missions.active = null;
+    this._applySaveData(loaded.data);
+    this.hud.showToast(`LOADED SLOT ${n}${loaded.source === 'backup' ? ' (RECOVERED)' : ''}`, 2.2);
+    return true;
+  }
+
+  /* ------------------------------------------------ Phase 12 progression -- */
+
+  _gainXp(amount, label) {
+    const res = this.progression.addXp(amount);
+    if (res.leveledUp) this.hud.showToast(`LEVEL ${this.progression.level} — ${this.progression.title.toUpperCase()}!`, 2.6);
+    else if (label) this.hud.showToast(`${label} +${Math.round(amount)} XP`, 1.2);
+    this._checkAchievements();
+    return res;
+  }
+
+  _onMissionXp(mission) {
+    const table = { story: 60, delivery: 20, taxi: 20, race: 30, timetrial: 30, collection: 25, exploration: 15, timed: 25, district: 20, event: 15 };
+    const base = table[mission?.category] || 15;
+    this._gainXp(Math.round(base * (1 + this.progression.level * 0.05)));
+  }
+
+  _checkAchievements() {
+    const unlocked = this.progression.evaluateAchievements(this.progression.snapshot({
+      missionsCompleted: this.missions.stats?.completed || 0,
+      storyDone: !!this.missions.storyDone,
+      vehiclesOwned: this.storage.count,
+      lifetimeEarned: this.economy.totalEarned,
+    }));
+    for (const a of unlocked) this.hud.showToast(`ACHIEVEMENT: ${a.title.toUpperCase()} (+${a.xp} XP)`, 3);
+    return unlocked;
+  }
+
+  /* --------------------------------------- Phase 16 fire & explosions -- */
+
+  /** All damageable ground vehicles (for fire checks + blast splash). */
+  _allDamagedVehicles() {
+    return [
+      ...(this.traffic ? this.traffic.vehicles : []),
+      ...(this.police ? this.police.vehicles : []),
+      ...(this.responseDirector ? this.responseDirector.militaryGroundVehicles : []),
+      ...(this.incidents ? this.incidents.vehicles : []),
+    ];
+  }
+
+  /**
+   * Per-frame fire/explosion sweep: flames at damage>=65, detonation
+   * at 100 (once per vehicle life). Splash can chain-detonate neighbours
+   * on following frames. Player car detonates into a wrecked state and
+   * ejects the player on foot; repairs clear the wrecked flags.
+   */
+  _checkCarFires() {
+    const burning = [];
+    const vehicles = this._allDamagedVehicles();
+    for (const v of vehicles) {
+      if (isBurning(v)) burning.push(v);
+      if (shouldExplode(v)) this._explodeTrafficVehicle(v, vehicles);
+    }
+    // Player car (own or possessed): damage lives in playerDamage.
+    const p = this.player;
+    if ((this.playerDamage || 0) >= 65) burning.push({ x: p.x, y: p.y, damage: this.playerDamage });
+    if ((this.playerDamage || 0) >= 100 && !p._exploded) this._explodePlayerCar(vehicles);
+    this._burningNow = burning;
+  }
+
+  _blastEffects(x, y) {
+    this.effects.spawnExplosion(x, y);
+    this.audio.boom(1);
+    const dCam = Math.hypot(x - this.camera.x, y - this.camera.y);
+    if (dCam < 900) this.camera.shake = Math.max(this.camera.shake || 0, Math.min(7, 320 / (dCam + 80)));
+    if (dCam < 900) this.hud.showToast('VEHICLE EXPLODED!', 2.2);
+  }
+
+  _blastSplash(x, y, vehicles, exclude) {
+    for (const o of vehicles) {
+      if (!o || o === exclude) continue;
+      const d = Math.hypot(o.x - x, o.y - y);
+      const dmg = blastDamageAt(d);
+      if (dmg > 0) o.damage = Math.min(100, (o.damage || 0) + dmg);
+    }
+    // Player splash: damage if driving another car nearby, knockback if on foot.
+    const focal = this.controller.focal;
+    const dp = Math.hypot(focal.x - x, focal.y - y);
+    if (dp < BLAST_RADIUS + 15 && !(this.controller.possessed && this._blastSource === this.controller.possessed)) {
+      if (this.controller.onFoot) {
+        const ch = this.controller.character;
+        const ang = Math.atan2(ch.x - x, -(ch.y - y));
+        const kx = x + Math.sin(ang) * 140;
+        const ky = y - Math.cos(ang) * 140;
+        if (ch.canStand(kx, ky)) ch.placeAt(kx, ky, ang);
+        ch.stamina = Math.max(0, ch.stamina - 25);
+      } else if (dp < BLAST_RADIUS) {
+        this.playerDamage = Math.min(100, (this.playerDamage || 0) + blastDamageAt(dp));
+      }
+    }
+  }
+
+  _explodeTrafficVehicle(v, vehicles) {
+    v._exploded = true;
+    this._blastSource = v;
+    v.speed = 0;
+    v.targetSpeed = 0;
+    v.state = 'stopped';
+    this._blastEffects(v.x, v.y);
+    this._blastSplash(v.x, v.y, vehicles, v);
+    this._blastSource = null;
+    // If the player was driving this car, eject them beside the wreck.
+    if (this.controller.possessed === v) {
+      this.playerDamage = 100;
+      this.player._exploded = true; // prevent a second immediate detonation as "player car"
+      this.controller.parkCar();
+      this.controller.exitVehicle();
+    }
+  }
+
+  _explodePlayerCar(vehicles) {
+    const p = this.player;
+    p._exploded = true;
+    p.wrecked = true;
+    this._blastSource = p;
+    this._blastEffects(p.x, p.y);
+    this._blastSplash(p.x, p.y, vehicles, null);
+    this._blastSource = null;
+    // Eject a driver from the wreck (speed gate passes: car is stopped).
+    this.controller.parkCar();
+    if (this.controller.driving) this.controller.exitVehicle();
+    this.hud.showToast('YOUR CAR EXPLODED!', 2.4);
+  }
+
+  /* ------------------------------------------- Phase 13 event services -- */
+
+  _eventHeading(player) {
+    const hi = ((Math.round((player.angle || 0) / (Math.PI / 2)) % 4) + 4) % 4;
+    return { hi, vec: HEADING_VEC[hi], angle: HEADING_ANGLES[hi] };
+  }
+
+  _spawnCongestion(player) {
+    const { hi, vec, angle } = this._eventHeading(player);
+    const spot = this._roadSpotNear(player.x + vec.x * 300, player.y + vec.y * 300);
+    if (!spot) return null;
+    const typeIds = ['sedan_silver', 'taxi_yellow', 'van_white', 'pickup_teal', 'sedan_black'];
+    const cars = [];
+    for (let i = 0; i < typeIds.length; i++) {
+      const x = spot.x - vec.x * i * 52;
+      const y = spot.y - vec.y * i * 52;
+      if (this.world.isSolidAtPixel(x, y)) continue;
+      const type = GROUND_TYPES[typeIds[i]];
+      const v = this.traffic.director.spawnManager.acquire({ x, y, angle, headingIndex: hi }, type, 0);
+      v.speed = 0;
+      v.targetSpeed = 0;
+      v._parkedOwned = true; // hold: TrafficVehicleAI overwrites targetSpeed every frame
+      v.state = 'stopped';
+      v.brake = 1;
+      this.population.register(v, { category: 'civilian', state: 'active' });
+      this.traffic.simulation.attachAI(v);
+      if (!this.traffic.vehicles.includes(v)) this.traffic.vehicles.push(v);
+      cars.push(v);
+    }
+    if (!cars.length) return null;
+    const farPoint = this._roadSpotNear(spot.x + vec.x * 280, spot.y + vec.y * 280) || { x: spot.x + vec.x * 280, y: spot.y + vec.y * 280 };
+    return { cars, farPoint };
+  }
+
+  _releaseCongestion(cars) {
+    for (const v of cars || []) {
+      if (!v || !this.population.has(v)) continue;
+      v._parkedOwned = false; // AI resumes on its own
+      v._initTargetTile(this.world);
+      v.state = 'cruise';
+    }
+  }
+
+  _breakdownCar(player) {
+    const fx = Math.sin(player.angle || 0);
+    const fy = -Math.cos(player.angle || 0);
+    let best = null;
+    let bd = 750;
+    for (const v of this.traffic.vehicles) {
+      if (v.playerControlled || v._parkedOwned || (v.type && v.type.isPolice)) continue;
+      if (Math.abs(v.speed || 0) < 15 || (v.damage || 0) >= 80) continue;
+      const dx = v.x - player.x;
+      const dy = v.y - player.y;
+      const d = Math.hypot(dx, dy);
+      if (d > bd) continue;
+      if ((dx * fx + dy * fy) / (d || 1) < 0.25) continue; // must be ahead
+      bd = d;
+      best = v;
+    }
+    if (!best) return null;
+    best.damage = 88;
+    best.speed = 0;
+    best.targetSpeed = 0;
+    best._parkedOwned = true; // hold in place (AI would overwrite targetSpeed)
+    best.state = 'stopped';
+    best.brake = 1;
+    best.hazards = true;
+    return { vehicle: best };
+  }
+
+  _releaseBrokenCar(v, fixed) {
+    if (!v) return;
+    v.hazards = false;
+    v._parkedOwned = false;
+    v.damage = fixed ? 20 : Math.min(85, v.damage || 85);
+    v._initTargetTile(this.world);
+    v.state = 'cruise';
+  }
+
+  _spawnSpecialVehicle(player) {
+    const anchors = (this.world.locations || []).filter((l) => l.kind === 'dealership' || l.kind === 'garage');
+    const anchor = anchors.length ? anchors[Math.floor(Math.random() * anchors.length)].entrance : { x: player.x + 500, y: player.y };
+    const spot = this._roadSpotNear(anchor.x, anchor.y) || this._roadSpotNear(player.x + 500, player.y);
+    if (!spot) return null;
+    const typeIds = ['super_yellow', 'sport_red', 'super_lime'];
+    const type = GROUND_TYPES[typeIds[Math.floor(Math.random() * typeIds.length)]];
+    const v = this.traffic.director.spawnManager.acquire(spot, type, 0);
+    v.customColor = '#e8c832';
+    v._parkedOwned = true;
+    v.speed = 0;
+    v.targetSpeed = 0;
+    v.state = 'stopped';
+    this.population.register(v, { category: 'civilian', state: 'active' });
+    this.traffic.simulation.attachAI(v);
+    if (!this.traffic.vehicles.includes(v)) this.traffic.vehicles.push(v);
+    return { vehicle: v };
+  }
+
+  _despawnSpecialVehicle(v) {
+    if (!v || v.playerControlled) return; // player is driving it: let it go
+    if (!this.population.has(v)) return;
+    this.population.unregister(v);
+    this.traffic.director.spawnManager.release(v);
+    this.traffic.vehicles = this.traffic.vehicles.filter((o) => o !== v);
+  }
+
+  _incidentEvent(player) {
+    const inc = this.incidents.tryPlace(player);
+    if (!inc) return null;
+    return { x: inc.vehicle.x, y: inc.vehicle.y };
   }
 
   /** Phase 7 shop purchase. Returns {ok, message} for the panel. */
@@ -716,12 +1199,17 @@ export class Game {
     const needsNitro = this.player.nitroAmount < CONFIG.nitro.capacity - 0.5;
     const needed = key === 'repair' ? needsRepair : key === 'nitro' ? needsNitro : (needsRepair || needsNitro);
     if (!needed) return { ok: false, message: 'Nothing to do — already in top shape.' };
-    if (!this.economy.spend(price)) return { ok: false, message: 'Not enough cash.' };
+    if (!this.economy.spend(price, `shop:${key}`)) return { ok: false, message: 'Not enough cash.' };
     if (key !== 'nitro') {
       this.playerDamage = 0;
-      if (this.controller.possessed) this.controller.possessed.damage = 0;
+      this.player.wrecked = false;
+      this.player._exploded = false;
+      if (this.controller.possessed) { this.controller.possessed.damage = 0; this.controller.possessed._exploded = false; }
+      else this.storage.ownRecord().damage = 0;
     }
     if (key !== 'repair') this.player.refillNitro();
+    this.progression.counters.repairs += key === 'nitro' ? 0 : 1;
+    this._gainXp(key === 'tuneup' ? 10 : 5);
     this.hud.showToast(`${item.label.toUpperCase()} — $${price}`, 1.8);
     return { ok: true, message: 'Done. Thanks for stopping by!' };
   }
@@ -895,7 +1383,16 @@ export class Game {
   }
 
   _openLocation(target) {
+    // Phase 11 business schedules: closed locations refuse entry.
+    const hour = this.traffic.clock ? this.traffic.clock.hour : 12;
+    if (target.kind && !isBusinessOpen(target.kind, hour)) {
+      this.controller.closeShop();
+      const name = target.location?.name || target.label || 'It';
+      this.hud.showToast(`${name.toUpperCase()} IS CLOSED — ${businessLabel(target.kind, hour).replace('Closed · opens ', 'opens ')}`, 2.2);
+      return;
+    }
     this._openTarget = target;
+    this._tutorialFlags.panel = true;
     const built = this._buildLocationPanel(target);
     this.locationPanel.open(built);
   }
@@ -952,7 +1449,12 @@ export class Game {
         add(`preview_${m.typeId}`, `Preview ${m.label}`, 0);
       }
     } else if (kind === 'safehouse' || kind === 'parking') {
-      add('save_game', 'Save progress', 0);
+      // Phase 14: multi-slot save/load.
+      for (const n of [1, 2, 3]) {
+        const info = this.saveManager.slotInfo(n);
+        add(`save_slot_${n}`, `Save → Slot ${n}`, 0);
+        add(`load_slot_${n}`, info.exists ? `Load Slot ${n} ($${info.cash})` : `Load Slot ${n} — empty`, 0, !info.exists);
+      }
       if (kind === 'safehouse') add('sleep', 'Sleep until morning', 0);
       add('store_vehicle', 'Store vehicle here', 0, noVehicle);
       for (const rec of this.storage.records.slice(0, 4)) {
@@ -974,7 +1476,7 @@ export class Game {
     const svc = this._serviceVehicle();
     const spend = (price) => {
       if (!price) return true;
-      if (!this.economy.spend(price)) { this.hud.showToast('NOT ENOUGH CASH', 1.5); return false; }
+      if (!this.economy.spend(price, `location:${key}`)) { this.hud.showToast('NOT ENOUGH CASH', 1.5); return false; }
       return true;
     };
 
@@ -993,11 +1495,13 @@ export class Game {
     if (key === 'repair') {
       if (!svc || this._svcDamage(svc) <= 0) return { ok: false, message: 'Nothing to repair.' };
       if (!spend(120)) return { ok: false, message: 'Not enough cash.' };
-      if (svc.kind === 'own') this.playerDamage = 0;
-      else svc.vehicle.damage = 0;
+      if (svc.kind === 'own') { this.playerDamage = 0; this.player.wrecked = false; this.player._exploded = false; }
+      else { svc.vehicle.damage = 0; svc.vehicle._exploded = false; }
       const repairRec = this._svcRecord(svc);
       if (repairRec) repairRec.damage = 0;
-      if (this.controller.possessed) this.controller.possessed.damage = 0;
+      if (this.controller.possessed) { this.controller.possessed.damage = 0; this.controller.possessed._exploded = false; }
+      this.progression.counters.repairs++;
+      this._gainXp(5);
       return { ok: true, message: 'Vehicle repaired.' };
     }
     if (key === 'repaint') {
@@ -1064,7 +1568,11 @@ export class Game {
       rec.vin = `${rec.plate}-${String(rec.typeId).replace(/[^A-Z0-9]/gi, '').slice(0, 6).toUpperCase()}`;
       const near = loc ? loc.entrance : { x: this.controller.character.x, y: this.controller.character.y };
       const live = this._spawnStoredVehicle(rec, near);
-      if (live) this.storage.setActive(rec.id);
+      if (live) {
+        this.storage.setActive(rec.id);
+        this.progression.counters.purchases++;
+        this._gainXp(30);
+      }
       this._clearPreview();
       return { ok: live ? true : false, message: live ? `${model.label} bought — ${rec.plate}, delivered outside!` : 'Bought, but no room to deliver it here.' };
     }
@@ -1128,18 +1636,33 @@ export class Game {
       if (!price) return { ok: false, message: 'No fines outstanding.' };
       if (!spend(price)) return { ok: false, message: 'Not enough cash.' };
       this.wanted.clear();
+      this.progression.counters.finesPaid++;
+      this._gainXp(10);
       return { ok: true, message: `Fines paid ($${price}). Record cleared.` };
     }
+    if (key.startsWith('save_slot_')) {
+      const n = Number(key.slice('save_slot_'.length));
+      const res = this._saveGameProgress(n);
+      return res?.ok
+        ? { ok: true, message: `Saved to Slot ${n} (progress, vehicles, missions).` }
+        : { ok: false, message: 'Save failed — storage full?' };
+    }
+    if (key.startsWith('load_slot_')) {
+      const n = Number(key.slice('load_slot_'.length));
+      return this._loadSlot(n)
+        ? { ok: true, message: `Loaded Slot ${n}.` }
+        : { ok: false, message: `Slot ${n} is empty or corrupted.` };
+    }
     if (key === 'save_game') {
-      this._saveGameProgress();
-      return { ok: true, message: 'Progress saved.' };
+      const res = this._saveGameProgress();
+      return res?.ok ? { ok: true, message: 'Progress saved.' } : { ok: false, message: 'Save failed.' };
     }
     return { ok: false, message: action && action.disabled ? 'Unavailable right now.' : '' };
   }
 
-  _saveGameProgress() {
+  _saveGameProgress(slot) {
     const ownRec = this.storage.ownRecord();
-    this._saveData = storeSave({
+    const data = {
       cash: this.economy.cash,
       playerPos: { x: this.player.x, y: this.player.y, angle: this.player.angle },
       // Legacy top-level mirrors now sourced from the own-car record.
@@ -1149,7 +1672,22 @@ export class Game {
       fuel: ownRec.fuel,
       storage: this.storage.serialize(),
       missions: this.missions.serialize ? this.missions.serialize() : null,
-    });
+      economy: this.economy.serialize(),
+      progression: this.progression.serialize(),
+      collectibles: this.collectibles.serialize(),
+      worldEvents: this.worldEvents.serialize(),
+      bestLapMs: this.race?.bestLapMs ?? null,
+      muted: this.settings.muted,
+    };
+    const targetSlot = slot || this.settings.activeSlot;
+    const res = this.saveManager.saveSlot(targetSlot, data);
+    if (res.ok) {
+      this._saveData = data;
+      this.saveManager.saveSettings({ activeSlot: targetSlot });
+      this.settings = this.saveManager.settings;
+      this._tutorialFlags.saved = true;
+    }
+    return res;
   }
 
   /** Phase 7: vehicle lists for the interaction finder + character blockers. */
@@ -1172,7 +1710,11 @@ export class Game {
   toggleSound() {
     const muted = !this.audio.muted;
     this.audio.setMuted(muted);
-    this._saveData = storeSave({ muted });
+    this.ambient.setMuted(muted);
+    this.radio.setMuted(muted);
+    this.saveManager.saveSettings({ muted });
+    this.settings = this.saveManager.settings;
+    this._saveData = storeSave({ muted }); // legacy mirror for older readers
     this._syncSoundButtons();
   }
 
@@ -1219,6 +1761,7 @@ export class Game {
       return;
     }
     if (this.paused) return;
+    if (this.input.wasPressed('radio')) this._cycleRadio();
     if (this.input.wasPressed('race')) {
       if (this.controller.onFoot) this.hud.showToast('ENTER A VEHICLE FOR TIME TRIAL', 1.6);
       else this.race.toggle(this.player);
@@ -1283,6 +1826,29 @@ export class Game {
           ...this.controller.getState(),
           shopOpen: this.shop.isOpen,
           cash: this.economy.cash,
+        },
+        phase14: {
+          slots: [1, 2, 3].map((n) => this.saveManager.slotInfo(n)),
+          activeSlot: this.settings.activeSlot,
+          settings: this.settings,
+          tutorial: { active: this.tutorial.active, index: this.tutorial.index, done: this.tutorial.done },
+          radio: this.radio.stationLabel(),
+          dprCap: this._effectiveDprCap ? this._effectiveDprCap() : 2,
+        },
+        phase13: {
+          active: this.worldEvents.getState(),
+          stats: this.worldEvents.stats,
+        },
+        phase11: {
+          weather: this._weatherState,
+          lighting: lightingAt(this.traffic.clock ? this.traffic.clock.hour : 12),
+          hour: this.traffic.clock ? Math.round(this.traffic.clock.hour * 10) / 10 : 12,
+        },
+        phase12: {
+          economy: this.economy.serialize(),
+          progression: { level: this.progression.level, title: this.progression.title, xp: this.progression.xp, progress: Math.round(this.progression.levelProgress * 100) / 100, achievements: [...this.progression.achievements] },
+          collectibles: { found: this.collectibles.collected.size, total: this.collectibles.points.length },
+          districtsVisited: [...this.progression.districtsVisited],
         },
         phase9: {
           active: this.missions.active ? { category: this.missions.active.category, title: this.missions.active.title, objective: this.missions.active.objectives[this.missions.active.objectiveIndex]?.label || this.missions.active.delegate || null } : null,

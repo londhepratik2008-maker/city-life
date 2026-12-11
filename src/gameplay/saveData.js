@@ -15,6 +15,7 @@ function defaults() {
   return {
     version: SAVE_VERSION, bestLapMs: null, muted: false,
     cash: null, playerPos: null, engineLevel: 0, tireLevel: 0, customColor: null, fuel: null, storage: [], missions: null,
+    economy: null, progression: null, collectibles: null, worldEvents: null,
   };
 }
 
@@ -42,6 +43,11 @@ export function loadSave() {
       storage: Array.isArray(parsed.storage) ? parsed.storage.filter((r) => r && r.typeId) : [],
       // Phase 9 mission-system progression (story chapter + stats).
       missions: parsed.missions && typeof parsed.missions === 'object' ? parsed.missions : null,
+      // Phase 11/12: economy ledger totals, progression, collectibles.
+      economy: parsed.economy && typeof parsed.economy === 'object' ? parsed.economy : null,
+      progression: parsed.progression && typeof parsed.progression === 'object' ? parsed.progression : null,
+      collectibles: parsed.collectibles && typeof parsed.collectibles === 'object' ? parsed.collectibles : null,
+      worldEvents: parsed.worldEvents && typeof parsed.worldEvents === 'object' ? parsed.worldEvents : null,
     };
   } catch {
     return defaults();

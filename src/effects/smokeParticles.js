@@ -120,6 +120,7 @@ export class SmokeParticles {
   draw(ctx, offsetX, offsetY, view) {
     ctx.save();
     const sprite = this.sprite;
+    if (!sprite) { ctx.restore(); return; }
     for (const particle of this.particles) {
       if (!particle.active) continue;
       const screenX = particle.x - offsetX;
@@ -162,6 +163,7 @@ function createSmokeSprite() {
   canvas.width = SMOKE_SIZE;
   canvas.height = SMOKE_SIZE;
   const ctx = canvas.getContext('2d');
+  if (!ctx || typeof ctx.createRadialGradient !== 'function') return null; // headless stubs
   const centre = SMOKE_SIZE / 2;
   const gradient = ctx.createRadialGradient(
     centre,

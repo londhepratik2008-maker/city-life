@@ -88,6 +88,7 @@ export const ASSET_MANIFEST = {
 
   sprites: {
     playerCar: 'ASSETS/sprites/player_car.png',
+    explosionAtlas: 'ASSETS/fx/explosions.png', // Phase 16 blast frames (expl_01..07, 11)
     palms: ['ASSETS/sprites/palm_a.png', 'ASSETS/sprites/palm_b.png'],
     // Legacy generic cars/truck/boat sprites were loaded every startup but
     // never drawn (superseded by the Phase 6 vehicle pack) — removed from

@@ -18,8 +18,19 @@ export class EngineAudio {
     this.cfg = CONFIG.audio;
     this.ctx = null;
     this.muted = false;
+    this.volMaster = 1; // Phase 15 settings multipliers
+    this.volEngine = 1;
     this._nodes = null;
     this._prevCollided = false;
+  }
+
+  setMasterVolume(v) {
+    this.volMaster = Math.max(0, Math.min(1, Number(v) || 0));
+    if (this._nodes) this._nodes.master.gain.setTargetAtTime(this.muted ? 0 : this.cfg.masterVolume * this.volMaster, this.ctx.currentTime, 0.03);
+  }
+
+  setEngineVolume(v) {
+    this.volEngine = Math.max(0, Math.min(1, Number(v) || 0));
   }
 
   /** Oscilator pitch (Hz) for a road speed + nitro state. Pure/testable. */
@@ -111,7 +122,7 @@ export class EngineAudio {
     this.muted = !!muted;
     if (this._nodes) {
       this._nodes.master.gain.setTargetAtTime(
-        this.muted ? 0 : this.cfg.masterVolume, this.ctx.currentTime, 0.03,
+        this.muted ? 0 : this.cfg.masterVolume * this.volMaster, this.ctx.currentTime, 0.03,
       );
     }
   }
@@ -120,6 +131,36 @@ export class EngineAudio {
     if (!this.ctx) return;
     if (suspended && this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
     else if (!suspended && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+  }
+
+  /** Phase 16: detonation boom — noise burst + falling sine weight. */
+  boom(strength = 1) {
+    if (!this.ctx || !this._nodes) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const dur = 0.9;
+    const src = ctx.createBufferSource();
+    src.buffer = this._nodes.noiseBuf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(900, t);
+    filter.frequency.exponentialRampToValueAtTime(120, t + dur);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.85 * Math.min(1, strength), t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    src.connect(filter).connect(gain).connect(this._nodes.master);
+    src.start(t);
+    src.stop(t + dur);
+    const osc = ctx.createOscillator();
+    const ogain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(130, t);
+    osc.frequency.exponentialRampToValueAtTime(28, t + dur * 0.8);
+    ogain.gain.setValueAtTime(0.5 * Math.min(1, strength), t);
+    ogain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    osc.connect(ogain).connect(this._nodes.master);
+    osc.start(t);
+    osc.stop(t + dur);
   }
 
   _thud() {
@@ -155,7 +196,7 @@ export class EngineAudio {
     n.oscMain.frequency.setTargetAtTime(pitch, t, 0.06);
     n.oscSub.frequency.setTargetAtTime(pitch * 0.5, t, 0.06);
     n.engineFilter.frequency.setTargetAtTime(320 + Math.min(1, absSpeed / 600) * 900, t, 0.08);
-    const engineLevel = throttle ? this.cfg.engineGain : this.cfg.idleGain;
+    const engineLevel = (throttle ? this.cfg.engineGain : this.cfg.idleGain) * this.volEngine;
     n.engineGain.gain.setTargetAtTime(engineLevel, t, 0.09);
     n.skidGain.gain.setTargetAtTime(
       drifting ? Math.min(this.cfg.skidGain, 0.05 + driftIntensity * this.cfg.skidGain) : 0, t, 0.05,

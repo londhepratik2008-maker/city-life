@@ -45,6 +45,11 @@
             <span class="cash-label">CASH</span>
             <span id="cash-value">$0</span>
           </div>
+          <div class="cash-row">
+            <span class="cash-label">LEVEL</span>
+            <span id="level-value">LV 1 · Newcomer</span>
+          </div>
+          <div class="nitro-track" style="margin-top:4px"><div id="xp-fill" style="height:100%;width:0%;background:#7ee08a"></div></div>
         </div>
       </header>
 
@@ -100,6 +105,20 @@
 
       <div id="fps-counter" hidden>-- FPS</div>
 
+      <!-- Phase 11/15: weather chip + tutorial card -->
+      <div id="weather-chip" hidden></div>
+      <div id="tutorial-card" hidden>
+        <span id="tutorial-text"></span>
+        <button id="tutorial-skip" type="button">Skip</button>
+      </div>
+
+      <!-- Phase 15: settings panel (pauses/menus) -->
+      <div id="settings-panel" hidden role="dialog" aria-label="Settings">
+        <div class="shop-title">SETTINGS</div>
+        <div id="settings-rows"></div>
+        <button class="shop-btn secondary" id="settings-close">Close</button>
+      </div>
+
       <!-- F3 debug overlay. DOM (not canvas) so text stays crisp at any
            browser zoom / display scaling and above the scanline overlay. -->
       <div id="debug-panel" hidden></div>
@@ -144,7 +163,10 @@
           <div class="menu-logo">CITY<span>LIFE</span></div>
           <div class="menu-sub">A top-down open world · sunset shift</div>
           <button id="start-btn" class="menu-btn">START ENGINE</button>
+          <button id="continue-btn" class="menu-btn secondary" hidden>CONTINUE</button>
+          <button id="settings-btn-main" class="menu-btn secondary">SETTINGS</button>
           <button id="sound-toggle-main" class="menu-btn secondary">SOUND: ON</button>
+          <div id="save-info" class="menu-cheat-hint"></div>
           <div class="menu-map-block">
             <div class="menu-map-title">CITY MAP</div>
             <canvas id="menu-map" class="menu-map" width="320" height="224" aria-label="Map overview of the whole city"></canvas>
@@ -163,6 +185,8 @@
         <div class="menu-inner">
           <div class="menu-pause-title">PAUSED</div>
           <button id="resume-btn" class="menu-btn">RESUME</button>
+          <button id="pause-save-btn" class="menu-btn secondary">SAVE GAME</button>
+          <button id="settings-btn-pause" class="menu-btn secondary">SETTINGS</button>
           <button id="sound-toggle-pause" class="menu-btn secondary">SOUND: ON</button>
           <div class="menu-map-block">
             <div class="menu-map-title">CITY MAP</div>
@@ -182,6 +206,7 @@
           <div class="loading-bar-track"><div class="loading-bar" id="loading-bar"></div></div>
           <div class="loading-status" id="loading-status">Loading textures &amp; sprites…</div>
           <div class="loading-hint">WASD to drive · SPACE to drift</div>
+      <div class="loading-tip" id="loading-tip">Tip: press E to climb out and explore the city on foot.</div>
         </div>
       </div>
     </main>

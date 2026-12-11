@@ -39,6 +39,9 @@ export class HUD {
     this.fpsCounter = document.getElementById('fps-counter');
     this.toast = document.getElementById('toast');
     this.interactPrompt = document.getElementById('interact-prompt'); // Phase 7
+    this.weatherChip = document.getElementById('weather-chip'); // Phase 11
+    this.tutorialCard = document.getElementById('tutorial-card'); // Phase 15
+    this.tutorialText = document.getElementById('tutorial-text');
     this.wantedStars = document.getElementById('wanted-stars');
     this.cashValue = document.getElementById('cash-value');
     this.missionCard = document.getElementById('mission-card');
@@ -46,6 +49,8 @@ export class HUD {
     this.missionTimer = document.getElementById('mission-timer');
     this.missionReward = document.getElementById('mission-reward');
     this.nitroFill = document.getElementById('nitro-fill');
+    this.levelValue = document.getElementById('level-value'); // Phase 12
+    this.xpFill = document.getElementById('xp-fill');
     this.fuelFill = document.getElementById('fuel-fill'); // Phase 8
     this.fuelLine = document.getElementById('fuel-line');
     this.staminaFill = document.getElementById('stamina-fill');
@@ -100,7 +105,7 @@ export class HUD {
     this._updateLocation(world.locationAtPixel(world.spawn.x, world.spawn.y), true);
   }
 
-  update(dt, { player, camera, fps, showFps, wanted = null, economy = null, mission = null, missionMarker = null, policeVehicles = [], airVehicles = [], race = null }) {
+  update(dt, { player, camera, fps, showFps, wanted = null, economy = null, mission = null, missionMarker = null, policeVehicles = [], airVehicles = [], race = null, progression = null }) {
     this.time += dt;
 
     this._updateLocation(
@@ -113,6 +118,7 @@ export class HUD {
     this._updateDrift(player);
     this._updateWanted(wanted);
     this._updateCash(economy);
+    this._updateLevel(progression);
     this._updateMission(mission);
     this._updateRace(race);
     this._updateMinimap(player, camera, dt, missionMarker, policeVehicles, airVehicles);
@@ -238,6 +244,14 @@ export class HUD {
     this.wantedStars.textContent = '★'.repeat(level) + '☆'.repeat(Math.max(0, 5 - level));
     this.wantedStars.style.color =
       level === 0 ? '#8d938d' : level === 1 ? '#ffd75e' : level === 2 ? '#f0a24c' : level === 3 ? '#f07a4c' : '#ff5a4c';
+  }
+
+  /** Phase 12: level + XP bar. */
+  _updateLevel(progression) {
+    if (!progression) return;
+    const label = `LV ${progression.level} · ${progression.title}`;
+    if (this.levelValue && this.levelValue.textContent !== label) this.levelValue.textContent = label;
+    if (this.xpFill) this.xpFill.style.width = `${Math.round(progression.levelProgress * 100)}%`;
   }
 
   _updateCash(economy) {
@@ -406,6 +420,22 @@ export class HUD {
     } else {
       this.fpsCounter.hidden = true;
     }
+  }
+
+  /** Phase 11 weather chip ("RAIN 18°"). Cached to avoid DOM churn. */
+  setWeatherLabel(text) {
+    if (!this.weatherChip) return;
+    if (!text) { this.weatherChip.hidden = true; return; }
+    if (this.weatherChip.textContent !== text) this.weatherChip.textContent = text;
+    this.weatherChip.hidden = false;
+  }
+
+  /** Phase 15 tutorial hint card. */
+  setTutorial(text) {
+    if (!this.tutorialCard) return;
+    if (!text) { this.tutorialCard.hidden = true; return; }
+    if (this.tutorialText && this.tutorialText.textContent !== text) this.tutorialText.textContent = text;
+    this.tutorialCard.hidden = false;
   }
 
   /** Phase 7 interaction prompt ("[E] Enter Sedan · KXQ-427"). */

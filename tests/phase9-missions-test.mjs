@@ -14,7 +14,7 @@ const { Economy } = await import(base + 'gameplay/economy.js');
 const { MissionManager } = await import(base + 'gameplay/missionManager.js');
 const { MissionSystem } = await import(base + 'gameplay/missionSystem.js');
 const { DynamicMissionGenerator, validateMissionDraft } = await import(base + 'gameplay/missionGenerator.js');
-const { MISSION_TEMPLATES, MissionCategory } = await import(base + 'gameplay/missionTemplates.js');
+const { MISSION_TEMPLATES, MissionCategory, makeHelpers } = await import(base + 'gameplay/missionTemplates.js');
 const { STORY_CHAPTERS } = await import(base + 'gameplay/storyMissions.js');
 const { loadSave, storeSave } = await import(base + 'gameplay/saveData.js');
 
@@ -78,6 +78,18 @@ const baseCtx = (over = {}) => ({
     for (let j = Math.max(0, i - 4); j < i; j++) if (ids[j] === ids[i]) repeat = true;
   }
   check('generator: anti-repetition window holds', !repeat, ids.join('>'));
+}
+
+/* ---- district spots: beach/park have no road tiles under their key ---- */
+{
+  const h = makeHelpers(world, mulberry(77));
+  const beach = h.roadSpotInDistrict('beach', player.x, player.y, 800, 2800);
+  const park = h.roadSpotInDistrict('park', player.x, player.y, 800, 2800);
+  const keyOf = (p) => (p ? world.locationAtPixel(p.x, p.y)?.key : null);
+  check('districts: beach/park spots resolve to standable in-district ground (story soft-lock regression)',
+    beach && keyOf(beach) === 'beach' && !world.isSolidAtPixel(beach.x, beach.y) &&
+    park && keyOf(park) === 'park' && !world.isSolidAtPixel(park.x, park.y),
+    `beach=${keyOf(beach)} park=${keyOf(park)}`);
 }
 
 /* ---- validator rejects garbage ---- */

@@ -42,6 +42,8 @@ export class PlayerCar {
     // Phase 8: fuel tank (0..100 units) + garage upgrades. Fuel only
     // drains under PlayerCar control; AI traffic ignores it.
     this.fuel = 100;
+    this.wrecked = false; // Phase 16: set when the car detonates at damage 100; cleared by repair/respawn
+    this._exploded = false;
     this.engineLevel = 0; // 0..3 garage engine tune (Phase 10: per-vehicle via ownership record)
     this.tireLevel = 0; // 0..3 garage grip tune
     this.nitroLevel = 0; // 0..3 garage nitro tank (+25% capacity per level)
@@ -62,6 +64,8 @@ export class PlayerCar {
     this.physics.reset(spawn.x, spawn.y, spawn.angle);
     // Emergency reserve so a respawn can never strand the player dry.
     if (this.fuel < 5) this.fuel = 15;
+    this.wrecked = false;
+    this._exploded = false;
     this._nitroAmount = this.nitroCapacity;
     this._nitroActive = false;
     this._boostFactor = 0;
@@ -95,7 +99,7 @@ export class PlayerCar {
 
   /** Fuel burn for this frame; returns an input the physics may use. */
   _burnFuel(dt, input) {
-    if (this.fuel <= 0) return { isDown: () => false };
+    if (this.wrecked || this.fuel <= 0) return { isDown: () => false };
     const throttle = !!(input && typeof input.isDown === 'function' && input.isDown('accelerate'));
     const speed = Math.abs(this.physics.speed || 0);
     const burn = throttle ? 0.22 + (speed / 410) * 0.55 : 0.015;

@@ -3,7 +3,7 @@
  * controls can be rebound here (or later by a settings screen) without
  * touching gameplay code.
  */
-const DEFAULT_BINDINGS = {
+export const DEFAULT_BINDINGS = {
   accelerate: ['KeyW', 'ArrowUp'],
   brake: ['KeyS', 'ArrowDown'],
   left: ['KeyA', 'ArrowLeft'],
@@ -15,6 +15,7 @@ const DEFAULT_BINDINGS = {
   mute: ['KeyM'],
   confirm: ['Enter'],
   interact: ['KeyE'], // Phase 7: enter/exit vehicle, use doors & shops
+  radio: ['KeyN'], // Phase 15: next radio station
   reset: ['KeyR'],
   debug: ['F3'],
 };

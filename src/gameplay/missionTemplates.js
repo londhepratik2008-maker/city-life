@@ -63,6 +63,26 @@ export function makeHelpers(world, rng) {
       const loc = world.locationAtPixel ? world.locationAtPixel(spot.x, spot.y) : null;
       if (loc && loc.key === districtKey) return spot;
     }
+    // Fallback anywhere in the district: ring sampling around the player
+    // can never reach a far district (e.g. beach from Residential),
+    // which soft-locked story chapters 4 and 6. Sample the whole map.
+    // Pass 1: road tiles in-district. Pass 2: ANY standable tile — some
+    // districts have no road tiles at all under their key (beach roads
+    // are 'waterfront'; park roads fall under surrounding districts),
+    // so reach points there must be sand/path ground.
+    for (let pass = 0; pass < 2; pass++) {
+      const tries = pass === 0 ? 240 : 400;
+      for (let i = 0; i < tries; i++) {
+        const tx = 2 + Math.floor(rng() * (world.width - 4));
+        const ty = 2 + Math.floor(rng() * (world.height - 4));
+        const sx = (tx + 0.5) * ts;
+        const sy = (ty + 0.5) * ts;
+        if (pass === 0 && world.tileAt(tx, ty) !== TileType.ROAD) continue;
+        if (pass === 1 && world.isSolidAtPixel(sx, sy)) continue;
+        const loc = world.locationAtPixel ? world.locationAtPixel(sx, sy) : null;
+        if (loc && loc.key === districtKey) return { x: sx, y: sy };
+      }
+    }
     return null;
   };
   const landmarks = () => {

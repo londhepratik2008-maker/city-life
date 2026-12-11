@@ -297,7 +297,8 @@ class TrafficManager {
         continue;
       }
       const simCap = this.simulation.capFor(v);
-      const cap = simCap >= 0 ? simCap : this._leaderSpeedFor(v);
+      // Phase 11: weather slows traffic (rain/fog speed factor set by Game).
+      const cap = (simCap >= 0 ? simCap : this._leaderSpeedFor(v)) * (this.weatherSpeedFactor ?? 1);
       if (this.simulation.tierFor(v) === 'far') {
         // Near a signalized stop line, step every frame (coarse FAR steps
         // could overshoot the line); deep-far vehicles keep the 1/3 rate.

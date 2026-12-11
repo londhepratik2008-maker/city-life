@@ -400,6 +400,8 @@ export class PoliceManager {
         if (o === veh) continue;
         if (Math.hypot(o.x - veh.x, o.y - veh.y) < 90) veh.avoidOppositeDirection(o);
       }
+      // Phase 16: a detonated cruiser is a wreck — it does not pursuit-drive.
+      if ((veh.damage || 0) >= 100) { veh.speed = 0; veh.throttle = 0; veh.brake = 1; continue; }
       const leader = this._leaderSpeedFor(veh, allVehicles);
       veh.update(dt, world, leader);
       this._separateFrom(record, allVehicles);

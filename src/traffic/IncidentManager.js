@@ -85,6 +85,7 @@ export class IncidentManager {
         type,
       });
       vehicle.damage = 100;
+      vehicle._exploded = true; // Phase 16: pre-wrecked incidents must not re-detonate
       vehicle.state = 'stopped';
       const cones = [];
       const ring = [

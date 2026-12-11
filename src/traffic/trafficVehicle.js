@@ -158,6 +158,8 @@ export class TrafficVehicle {
     this._parkedOwned = false; // Phase 10 pooled reuse must forget ownership parking
     this._storageId = null;
     this._upgrades = null;
+    this.hazards = false; // Phase 13 pooled reuse must forget breakdown blinkers
+    this._exploded = false; // Phase 16 pooled reuse starts un-detonated
     this._parkedOwned = false; // Phase 10: parked owned vehicle awaiting its owner
     this._storageId = null;
     this._upgrades = null;

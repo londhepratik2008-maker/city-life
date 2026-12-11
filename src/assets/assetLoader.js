@@ -102,6 +102,11 @@ function loadImage(path) {
     image.decoding = 'async';
     image.onload = () => resolve(image);
     image.onerror = () => reject(new Error(`Failed to load ${path}`));
-    image.src = encodeURI(path);
+    // Standalone single-file build (tools/build-single-html.mjs) embeds
+    // every asset as a data URI on window.__CITYLIFE_ASSET_DATA__ so the
+    // game runs from file:// with no server. Normal dev builds miss the
+    // map and fall through to the relative path.
+    const embedded = globalThis.__CITYLIFE_ASSET_DATA__?.[path];
+    image.src = embedded || encodeURI(path);
   });
 }
