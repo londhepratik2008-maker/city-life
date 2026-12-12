@@ -162,6 +162,10 @@ export class MilitarySpawnManager {
       for (const o of others) {
         if (o !== v && Math.hypot(o.x - v.x, o.y - v.y) < 90) v.avoidOppositeDirection(o);
       }
+      // Bugfix: detonated military vehicles are wrecks — police/civilian
+      // managers already guard this, the military path did not, so blown
+      // military cars kept driving.
+      if ((v.damage || 0) >= 100) { v.speed = 0; v.throttle = 0; v.brake = 1; continue; }
       const leader = this.perception.computeLeader(v, others, player);
       v.update(dt, this.world, leader.leaderSpeed);
     }

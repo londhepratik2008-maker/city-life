@@ -249,6 +249,9 @@ export class PlayerController {
       case 'safehouse':
       case 'parking':
       case 'station':
+      case 'busStop':
+      case 'railStation':
+      case 'subwayEntrance':
         // Phase 8 functional locations: freeze the actor and let Game
         // open the location panel for this target.
         this.shopOpen = true;

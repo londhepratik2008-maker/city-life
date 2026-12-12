@@ -20,6 +20,11 @@ export const ACHIEVEMENTS = Object.freeze([
   { id: 'explorer', title: 'Explorer', desc: 'Visit every district', xp: 100, test: (s) => s.districtsVisited >= 8 },
   { id: 'treasure10', title: 'Treasure Hunter', desc: 'Find 10 stashes', xp: 75, test: (s) => s.collectibles >= 10 },
   { id: 'clean_record', title: 'Clean Slate', desc: 'Turn yourself in and clear fines', xp: 40, test: (s) => s.finesPaid >= 1 },
+  // Classic Expansion hybrid-progression activities.
+  { id: 'first_fare', title: 'First Fare', desc: 'Complete a taxi fare with a passenger', xp: 25, test: (s) => s.taxiFares >= 1 },
+  { id: 'regular_rider', title: 'Regular Rider', desc: 'Ride bus / train / subway 5 times', xp: 50, test: (s) => (s.busRides + s.trainRides + s.subwayRides) >= 5 },
+  { id: 'rail_fan', title: 'Rail Fan', desc: 'Ride the surface train 3 times', xp: 50, test: (s) => s.trainRides >= 3 },
+  { id: 'score_5000', title: 'City Score 5K', desc: 'Reach a hybrid score of 5,000', xp: 100, test: (s) => s.score >= 5000 },
 ]);
 
 const TITLES = ['Newcomer', 'Errand Runner', 'Wheelman', 'Street Regular', 'City Driver', 'Pro', 'Ace', 'Kingpin', 'Legend', 'Icon'];
@@ -36,7 +41,35 @@ export class PlayerProgression {
     this.xp = 0;
     this.achievements = new Set();
     this.districtsVisited = new Set();
-    this.counters = { repairs: 0, purchases: 0, finesPaid: 0, collectibles: 0, missionsCompleted: 0 };
+    this.counters = { repairs: 0, purchases: 0, finesPaid: 0, collectibles: 0, missionsCompleted: 0, taxiFares: 0, busRides: 0, trainRides: 0, subwayRides: 0 };
+  }
+
+  /**
+   * Classic Expansion hybrid score: one number folding story, XP,
+   * missions, collectibles and transit activity together. Purely derived
+   * (never persisted directly) so old saves gain a score for free.
+   */
+  scoreFor(missionsCompleted = 0, storyDone = false) {
+    const c = this.counters;
+    return this.xp
+      + missionsCompleted * 100
+      + (c.collectibles || 0) * 50
+      + (c.taxiFares || 0) * 80
+      + (c.busRides || 0) * 30
+      + (c.trainRides || 0) * 30
+      + (c.subwayRides || 0) * 20
+      + this.achievements.size * 100
+      + (storyDone ? 500 : 0);
+  }
+
+  /** Record a transit activity counter (single writer, mirrors collectibles). */
+  recordActivity(kind) {
+    if (kind === 'taxi') this.counters.taxiFares++;
+    else if (kind === 'bus') this.counters.busRides++;
+    else if (kind === 'train') this.counters.trainRides++;
+    else if (kind === 'subway') this.counters.subwayRides++;
+    else return false;
+    return true;
   }
 
   get level() { return levelForXp(this.xp); }
@@ -90,6 +123,11 @@ export class PlayerProgression {
       purchases: this.counters.purchases,
       finesPaid: this.counters.finesPaid,
       collectibles: this.counters.collectibles,
+      taxiFares: this.counters.taxiFares || 0,
+      busRides: this.counters.busRides || 0,
+      trainRides: this.counters.trainRides || 0,
+      subwayRides: this.counters.subwayRides || 0,
+      score: this.scoreFor(missionsCompleted, storyDone),
       districtsVisited: this.districtsVisited.size,
     };
   }

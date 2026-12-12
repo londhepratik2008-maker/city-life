@@ -46,6 +46,7 @@ const GROUND_SPRITES = [
   'pickup_rust', 'sedan_dark', 'classic_cream', 'police_suv',
   'classic_purple', 'sedan_solar', 'super_yellow', 'pickup_green',
   'sport_copper', 'sedan_black', 'buggy_green', 'suv_black',
+  'bus_blue', // Classic Expansion: route bus sliced from ASSETS/vehicles/bus.png
 ];
 
 const AIR_SPRITES = [
@@ -88,6 +89,9 @@ export const ASSET_MANIFEST = {
 
   sprites: {
     playerCar: 'ASSETS/sprites/player_car.png',
+    coinSheet: 'ASSETS/sprites/collectibles/coin_sheet.png', // Classic Expansion: 8-frame spin (56px cells)
+    trainCars: 'ASSETS/sprites/trains/train_cars.png', // Classic Expansion: 4 cars, 180px cells
+    busShelter: 'ASSETS/sprites/props/bus_shelter.png', // Classic Expansion sliced shelter prop
     explosionAtlas: 'ASSETS/fx/explosions.png', // Phase 16 blast frames (expl_01..07, 11)
     palms: ['ASSETS/sprites/palm_a.png', 'ASSETS/sprites/palm_b.png'],
     // Legacy generic cars/truck/boat sprites were loaded every startup but
@@ -106,6 +110,6 @@ export const ASSET_CREDITS = [
   '128 Seamless Pixel Textures © 2026 OneHex / RetroSFX Lab (see ASSETS/textures/LICENSE.txt)',
   'Trees: Blackland tree pack (see ASSETS/sprites/trees-blackland/COPYING)',
   'Vehicles, palms, props: generated for CITY LIFE Phase 1',
-  'Phase 6 vehicle pack: 40 ground vehicles + 16 aircraft (supplied sprite sheets)',
+  'Phase 6 vehicle pack: 40 ground vehicles + 16 aircraft (supplied sprite sheets); Classic Expansion route bus sliced from supplied bus panel',
   'Beach shoreline strip: ASSETS/beach/spr_Beach.png (supplied beach art)',
 ];

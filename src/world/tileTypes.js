@@ -12,6 +12,7 @@ export const TileType = Object.freeze({
   PARKING: 9,
   BUILDING: 10,
   FIELD: 11,
+  RAIL: 12, // Classic Expansion surface railway corridor (see world/railway.js)
 });
 
 export const SOLID_TILES = new Set([TileType.WATER, TileType.BUILDING]);

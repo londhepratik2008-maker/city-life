@@ -43,6 +43,8 @@ import { WeatherManager, lightingAt, isBusinessOpen, businessLabel } from './gam
 import { AmbientAudio } from './audio/ambientAudio.js';
 import { PlayerProgression } from './gameplay/progression.js';
 import { CollectibleManager } from './gameplay/collectibles.js';
+import { BusRouteManager } from './gameplay/busRoutes.js';
+import { RailManager } from './gameplay/railManager.js';
 
 const REPAINT_COLORS = [null, '#3fa7d6', '#e8c832', '#58b368', '#b565d8', '#f2f2f2', '#222831', '#ff7a1a'];
 const REPAINT_NAMES = ['Stock', 'Blue', 'Yellow', 'Green', 'Purple', 'White', 'Black', 'Orange'];
@@ -136,6 +138,11 @@ export class Game {
             this.playerDamage = Math.min(100, v.damage || 0);
             this.player.fuel = Number.isFinite(v._fuel) ? v._fuel : 100;
           }
+          // Bugfix: detonation sets player.wrecked, which makes _burnFuel
+          // zero ALL input. Possessing a live car must clear it — otherwise
+          // you can enter another car after yours explodes but cannot drive
+          // it. (Re-entering your OWN wreck keeps the flag via its record.)
+          if ((v.damage || 0) < 100) { this.player.wrecked = false; this.player._exploded = false; }
         } else {
           const own = this.storage.ownRecord();
           this.storage.setActive(own.id);
@@ -234,6 +241,13 @@ export class Game {
           if (kind === 'complete') this._onMissionXp(mission);
         },
         apiProvider: CONFIG.missionsFramework?.apiProvider || null,
+        // Classic Expansion: embodied taxi passengers (PedestrianManager pool).
+        passengerService: {
+          spawn: (x, y) => this.pedestrians.spawnPassengerAt(x, y),
+          board: (ped, vehicle) => this.pedestrians.boardPassenger(ped, vehicle),
+          drop: (ped, x, y) => this.pedestrians.dropPassenger(ped, x, y),
+          remove: (ped) => this.pedestrians.releasePassenger(ped),
+        },
       });
       this.missions.load(this._saveData.missions);
     }
@@ -262,6 +276,24 @@ export class Game {
       },
     });
     this.worldEvents.load(this._saveData.worldEvents);
+    // Classic Expansion transit: bus loop + scheduled surface trains.
+    this.rail = new RailManager(this.world);
+    this._ride = null; // {kind:'bus'|'train', bus|train} while riding transit as a passenger
+    {
+      const stops = (this.world.locations || []).filter((l) => l.kind === 'busStop');
+      this.buses = new BusRouteManager(this.world, this.police.graph, stops, {
+        onEvent: (ev) => {
+          const focal = this.controller ? this.controller.focal : this.player;
+          if (ev.type === 'playerStop') {
+            this.economy.earn(40, 'busRoute');
+            this._gainXp(10, `BUS STOP ${ev.stop.name.toUpperCase()}`);
+          } else if (ev.type === 'arrived' && focal
+            && Math.hypot(ev.bus.x - focal.x, ev.bus.y - focal.y) < 650) {
+            this.hud.showToast(`BUS AT ${ev.stop.name.toUpperCase()}`, 1.8);
+          }
+        },
+      });
+    }
     this.audio = new EngineAudio();
     this.audio.setMuted(this.settings.muted);
     this.ambient = new AmbientAudio(); // Phase 11 environmental sound
@@ -420,13 +452,16 @@ export class Game {
       // the player actor only — the city keeps simulating.
       if (this.shop.isOpen && this.input.wasPressed('interact')) this.shop.close();
       if (this.locationPanel.isOpen && this.input.wasPressed('interact')) this.locationPanel.close();
-      this.controller.update(dt, this.input, this._interactionCtx());
+      // Classic Expansion: riding transit as a passenger replaces free control.
+      const riding = !!this._ride;
+      if (riding) this._updateRide(dt);
+      else this.controller.update(dt, this.input, this._interactionCtx());
       const onFoot = this.controller.onFoot;
       const focal = this.controller.focal;
       // Player is held still during the race countdown (revving allowed
       // next update cycle once GO fires).
-      if (!onFoot && !this.race.isCountingDown()) this.player.update(dt, this.input);
-      this.controller.syncPossessed();
+      if (!riding && !onFoot && !this.race.isCountingDown()) this.player.update(dt, this.input);
+      if (!riding) this.controller.syncPossessed();
       // Phase 11: weather on the existing clock; traffic slows in rain/fog.
       {
         const hourNow = this.traffic.clock ? this.traffic.clock.hour : 12;
@@ -437,7 +472,7 @@ export class Game {
         if (this.progression.visitDistrict(locNow?.key)) {
           this._gainXp(15, `Discovered ${locNow.name}`);
         }
-        const stash = this.collectibles.tryCollect(focal.x, focal.y);
+        const stash = riding ? null : this.collectibles.tryCollect(focal.x, focal.y);
         if (stash) {
           this.economy.earn(stash.reward, 'collectible');
           this.progression.counters.collectibles++;
@@ -447,6 +482,13 @@ export class Game {
       this.traffic.wantedLevel = this.wanted.level;
       this.traffic.update(dt, this.camera, focal);
       this.air.update(dt, this.camera);
+      // Classic Expansion transit simulation (buses kinematic, trains scheduled).
+      if (this.buses) {
+        this.buses.update(dt, {
+          playerDrivenBus: this.controller.possessed && this.controller.possessed.isBus ? this.controller.possessed : null,
+        });
+      }
+      if (this.rail) this.rail.update(dt);
       let civilianHits = 0;
       if (!onFoot) {
         civilianHits = this.traffic.collidePlayer(this.player);
@@ -475,6 +517,7 @@ export class Game {
       if (!onFoot) for (const iv of this.incidents.vehicles) iv.collideWithPlayer(this.player);
       this.pedestrians.update(dt, focal, [
         ...this.traffic.vehicles,
+        ...(this.buses ? this.buses.vehicles : []),
         ...this.police.vehicles,
         ...(this.responseDirector ? this.responseDirector.militaryGroundVehicles : []),
         ...this.incidents.vehicles,
@@ -500,6 +543,7 @@ export class Game {
       this.wanted.update(dt, { detected: this.police.anyCanSeePlayer() });
       this.missions.update(dt, this.player, {
         driving: this.controller.driving,
+        possessedVehicle: this.controller.possessed || null,
         ownedCount: this.storage.count,
         hour: this.traffic.clock ? this.traffic.clock.hour : 12,
         wantedLevel: this.wanted.level,
@@ -576,13 +620,15 @@ export class Game {
       traffic: [
         // Possessed car is drawn in the player slot instead (Phase 7).
         ...(this.traffic ? this.traffic.vehicles.filter((v) => !v.playerControlled) : []),
+        ...(this.buses ? this.buses.vehicles.filter((v) => !v.playerControlled) : []),
         ...this.police.vehicles,
         ...(this.responseDirector ? this.responseDirector.militaryGroundVehicles : []),
         ...(this.incidents ? this.incidents.vehicles : []),
         ...this.displayVehicles,
       ],
       playerVehicle: this.controller.possessed,
-      character: this.controller.onFoot ? this.controller.character : null,
+      // Hidden while riding transit (seated inside bus/train, not on the roof).
+      character: this.controller.onFoot && !this._ride ? this.controller.character : null,
       airTraffic: [
         ...(this.air ? this.air.vehicles : []),
         ...(this.responseDirector ? this.responseDirector.responseAircraft : []),
@@ -597,6 +643,7 @@ export class Game {
       weather: this.settings.reduceFlash ? { ...this._weatherState, thunderFlash: 0 } : this._weatherState,
       lighting: lightingAt(this.traffic.clock ? this.traffic.clock.hour : 12),
       collectibles: this.collectibles.points.filter((p) => !this.collectibles.isCollected(p.id)),
+      trains: this.rail ? this.rail.trains : null,
     });
 
     this._drawTimeOfDayTint();
@@ -609,7 +656,8 @@ export class Game {
       if (wx) {
         const hour = this.traffic.clock ? this.traffic.clock.hour : 12;
         const temp = Math.round(19 + 6 * Math.sin(((hour - 6) / 24) * Math.PI * 2) - (wx.rain || 0) * 4 - (wx.fog || 0) * 2);
-        this.hud.setWeatherLabel(`${wx.kind.toUpperCase()} ${temp}°`);
+        const phase = lightingAt(hour).phase;
+        this.hud.setWeatherLabel(`${phase.toUpperCase()} · ${wx.kind.toUpperCase()} ${temp}°`);
       }
     }
     this.hud.update(dt, {
@@ -625,6 +673,11 @@ export class Game {
       airVehicles: this.air ? this.air.vehicles : [],
       race: this.race.getState(),
       progression: this.progression,
+      score: this.progression.scoreFor(this.missions.stats?.completed || 0, !!this.missions.storyDone),
+      transit: {
+        buses: this.buses ? this.buses.vehicles : [],
+        trains: this.rail ? this.rail.trains.map((t) => ({ x: this.rail.centreOf(t), y: t.y })) : [],
+      },
     });
 
     // Development overlay (F3): spawn radii + population diagnostics.
@@ -832,14 +885,25 @@ export class Game {
     const light = lightingAt(clock.hour);
     const storm = this._weatherState?.storm || 0;
     const dark = Math.min(0.55, light.night * 0.34 + storm * 0.18);
-    const warm = light.dusk * 0.15 + light.dawn * 0.1;
-    if (dark <= 0.01 && warm <= 0.01) return;
+    // Classic Expansion named phases: noon glare, sunset fire, dusk violet.
+    const warm = light.dusk * 0.15 + light.dawn * 0.1 + (light.sunset || 0) * 0.16;
+    const noonGlow = light.noon || 0;
+    const duskViolet = light.phase === 'dusk' || light.phase === 'sunset' ? light.dusk : 0;
+    if (dark <= 0.01 && warm <= 0.01 && noonGlow <= 0.01 && duskViolet <= 0.01) return;
     const ctx = this.canvas.getContext('2d');
     if (!ctx) return;
     ctx.save();
     ctx.setTransform(this.renderer.dpr || 1, 0, 0, this.renderer.dpr || 1, 0, 0);
+    if (noonGlow > 0.01) {
+      ctx.fillStyle = `rgba(255,248,214,${(noonGlow * 0.055).toFixed(3)})`;
+      ctx.fillRect(0, 0, this.camera.width, this.camera.height);
+    }
     if (warm > 0.01) {
       ctx.fillStyle = `rgba(255,150,60,${warm.toFixed(3)})`;
+      ctx.fillRect(0, 0, this.camera.width, this.camera.height);
+    }
+    if (duskViolet > 0.01) {
+      ctx.fillStyle = `rgba(72,60,152,${(duskViolet * 0.09).toFixed(3)})`;
       ctx.fillRect(0, 0, this.camera.width, this.camera.height);
     }
     if (dark > 0.01) {
@@ -930,8 +994,69 @@ export class Game {
     const label = this.radio.nextStation();
     this.saveManager.saveSettings({ radioStation: this.radio.stationIndex });
     this.settings = this.saveManager.settings;
-    this.hud.showToast(`RADIO: ${label.toUpperCase()}`, 1.6);
+    const dj = this.radio.djLine();
+    this.hud.showToast(dj || `RADIO: ${label.toUpperCase()}`, 2.4);
     return label;
+  }
+
+  /* ------------------------------------------- Classic Expansion riding -- */
+
+  /** Position of the vehicle the player is currently riding. */
+  _ridePosition() {
+    const ride = this._ride;
+    if (!ride) return null;
+    if (ride.kind === 'bus') return { x: ride.bus.x, y: ride.bus.y, angle: ride.bus.angle || 0 };
+    const centre = this.rail.centreOf(ride.train);
+    return { x: centre, y: ride.train.y, angle: ride.train.dir > 0 ? Math.PI / 2 : -Math.PI / 2 };
+  }
+
+  _updateRide(dt) {
+    const pos = this._ridePosition();
+    if (!pos) { this._ride = null; return; }
+    // Sync the on-foot character only: PlayerCar x/y are getter-only
+    // (physics proxies) — assigning them threw every frame and aborted
+    // the sync. The parked car correctly stays where it was left.
+    this.controller.character.placeAt(pos.x, pos.y, pos.angle);
+    if (this.input.wasPressed('interact')) this._alightRide();
+  }
+
+  _alightRide() {
+    const ride = this._ride;
+    if (!ride) return;
+    const pos = this._ridePosition();
+    this._ride = null;
+    let spot = pos;
+    if (ride.kind === 'bus' && this.buses) {
+      let best = null, bd = Infinity;
+      for (const s of this.buses.stops) {
+        const d = Math.hypot(s.x - pos.x, s.y - pos.y);
+        if (d < bd) { bd = d; best = s; }
+      }
+      if (best) spot = { x: best.x + 14, y: best.y + 18 };
+      this.progression.recordActivity('bus');
+      this._gainXp(10, 'BUS RIDE COMPLETE');
+      this.hud.showToast('OFF THE BUS — MIND THE TRAFFIC', 1.8);
+    } else if (ride.kind === 'train' && this.rail) {
+      let best = null, bd = Infinity;
+      for (const s of this.rail.stations) {
+        const d = Math.abs(s.x - pos.x);
+        if (d < bd) { bd = d; best = s; }
+      }
+      if (best) spot = { x: best.x, y: best.y };
+      this.progression.recordActivity('train');
+      this._gainXp(10, 'TRAIN RIDE COMPLETE');
+      this.hud.showToast('OFF THE TRAIN', 1.8);
+    }
+    if (spot) {
+      this.controller.character.placeAt(spot.x, spot.y, 0);
+    }
+    this.camera.snapTo(this.controller.focal);
+  }
+
+  _teleportPlayer(x, y) {
+    // On-foot teleport only (subway): the parked car stays where it was left.
+    this.controller.character.placeAt(x, y, 0);
+    this.camera.snapTo(this.controller.focal);
   }
 
   _loadSlot(n) {
@@ -948,6 +1073,7 @@ export class Game {
       this.worldEvents.active = null;
     }
     if (this.missions) this.missions.active = null;
+    this._ride = null; // Classic Expansion: loading cancels any transit ride
     this._applySaveData(loaded.data);
     this.hud.showToast(`LOADED SLOT ${n}${loaded.source === 'backup' ? ' (RECOVERED)' : ''}`, 2.2);
     return true;
@@ -964,6 +1090,7 @@ export class Game {
   }
 
   _onMissionXp(mission) {
+    if (mission?.category === 'taxi') this.progression.recordActivity('taxi');
     const table = { story: 60, delivery: 20, taxi: 20, race: 30, timetrial: 30, collection: 25, exploration: 15, timed: 25, district: 20, event: 15 };
     const base = table[mission?.category] || 15;
     this._gainXp(Math.round(base * (1 + this.progression.level * 0.05)));
@@ -1465,6 +1592,26 @@ export class Game {
     } else if (kind === 'station') {
       add('patrol_start', this.patrol.active ? `Patrol duty (${this.patrol.remaining} checkpoints left)` : 'Start patrol duty', 0, this.patrol.active);
       add('pay_fines', 'Pay fines & turn yourself in', Math.max(0, this.wanted.level) * 150, this.wanted.level <= 0);
+    } else if (kind === 'busStop') {
+      // Classic Expansion: call the loop bus here, or ride it.
+      const stop = this.buses ? this.buses.stopNear(loc.x, loc.y, 120) : null;
+      const nearest = this.buses ? this.buses.nearestBus(loc.x, loc.y) : null;
+      const busHere = stop && this.buses
+        ? (this.buses.busAtStop(stop) || (nearest && Math.hypot(nearest.x - loc.x, nearest.y - loc.y) < 300 ? nearest : null))
+        : null;
+      add('call_bus', 'Call the bus to this stop', 0, !stop);
+      add('ride_bus', busHere ? 'Board the bus (E to alight)' : 'Board the bus (none nearby yet)', 0, !busHere);
+      if (stop) add('bus_route', `${stop.name} · Loop ${this.buses.stops.length} stops`, 0, true);
+    } else if (kind === 'railStation') {
+      const st = loc.station;
+      const idx = st && this.rail ? this.rail.stations.indexOf(st) : -1;
+      const train = st && this.rail ? (this.rail.dwellingAt(idx) || this.rail.nearStation(st, 340)) : null;
+      add('board_train', train ? 'Board the train (E to alight at a station)' : 'Board the train (next train approaching…)', 0, !train);
+    } else if (kind === 'subwayEntrance') {
+      const subs = (this.world.locations || []).filter((l) => l.kind === 'subwayEntrance');
+      subs.forEach((s, i) => {
+        if (s !== loc) add(`subway_${i}`, `Ride subway to ${s.name} #${i + 1}`, 5);
+      });
     }
     return { title, actions, message: noVehicle && (kind === 'gas' || kind === 'garage') ? 'No vehicle nearby — bring yours here.' : '' };
   }
@@ -1630,6 +1777,45 @@ export class Game {
         ? { ok: true, message: `${rec.label} (${rec.plate}) retrieved.` }
         : { ok: false, message: 'No room to retrieve it here.' };
     }
+    // Classic Expansion transit actions.
+    if (key === 'call_bus' && this.buses) {
+      const stop = loc ? this.buses.stopNear(loc.x, loc.y, 120) : null;
+      if (!stop) return { ok: false, message: 'No bus stop here.' };
+      this.buses.callBus(stop);
+      return { ok: true, message: `Bus called — rolling to ${stop.name}.` };
+    }
+    if (key === 'ride_bus' && this.buses) {
+      const stop = loc ? this.buses.stopNear(loc.x, loc.y, 120) : null;
+      const bus = stop ? (this.buses.busAtStop(stop) || this.buses.nearestBus(loc.x, loc.y)) : null;
+      if (!bus || !stop || Math.hypot(bus.x - loc.x, bus.y - loc.y) > 320) {
+        return { ok: false, message: 'No bus close enough yet — call one first.' };
+      }
+      this._ride = { kind: 'bus', bus };
+      this.locationPanel.close();
+      this.hud.showToast('ON THE BUS — press E to alight at a stop', 2.2);
+      return { ok: true, message: '' };
+    }
+    if (key === 'board_train' && this.rail) {
+      const st = loc && loc.station;
+      const idx = st ? this.rail.stations.indexOf(st) : -1;
+      const train = st ? (this.rail.dwellingAt(idx) || this.rail.nearStation(st, 340)) : null;
+      if (!train) return { ok: false, message: 'No train at this station right now.' };
+      this._ride = { kind: 'train', train };
+      this.locationPanel.close();
+      this.hud.showToast('ABOARD — press E to alight at a station', 2.2);
+      return { ok: true, message: '' };
+    }
+    if (key.startsWith('subway_')) {
+      const subs = (this.world.locations || []).filter((l) => l.kind === 'subwayEntrance');
+      const dest = subs[Number(key.slice('subway_'.length))];
+      if (!dest || dest === loc) return { ok: false, message: 'No such subway line.' };
+      if (!spend(5)) return { ok: false, message: 'Not enough cash.' };
+      this.locationPanel.close();
+      this._teleportPlayer(dest.x, dest.y);
+      this.progression.recordActivity('subway');
+      this._gainXp(10, 'SUBWAY RIDE');
+      return { ok: true, message: '' };
+    }
     if (key === 'patrol_start') return this._startPatrol();
     if (key === 'pay_fines') {
       const price = Math.max(0, this.wanted.level) * 150;
@@ -1699,11 +1885,15 @@ export class Game {
       x: this.player.x, y: this.player.y, angle: this.player.angle,
       halfWidth: 12, halfLength: 23, speed: this.player.speed,
     };
+    const buses = this.buses ? this.buses.vehicles : [];
     return {
-      enterableVehicles: civilian.filter((v) => !(v.type && v.type.isPolice) && (v.damage || 0) < 100),
+      enterableVehicles: [
+        ...civilian.filter((v) => !(v.type && v.type.isPolice) && (v.damage || 0) < 100),
+        ...buses.filter((v) => (v.damage || 0) < 100 && !v.playerControlled),
+      ],
       lockedVehicles: [...police, ...military],
       wreckVehicles: this.incidents ? this.incidents.vehicles : [],
-      blockers: [ownAdapter, ...civilian, ...police, ...military, ...(this.incidents ? this.incidents.vehicles : [])],
+      blockers: [ownAdapter, ...civilian, ...buses, ...police, ...military, ...(this.incidents ? this.incidents.vehicles : [])],
     };
   }
 

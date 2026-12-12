@@ -134,6 +134,19 @@ export function findInteractable(world, { px, py, ownCar = null, enterableVehicl
   for (const v of lockedVehicles) considerVehicle(v, 'lockedVehicle');
   for (const v of wreckVehicles) considerVehicle(v, 'wreck');
 
+  // Classic Expansion transit points (entrance-only locations, no building).
+  for (const loc of world.locations || []) {
+    if (loc.kind !== 'busStop' && loc.kind !== 'railStation' && loc.kind !== 'subwayEntrance') continue;
+    const e = loc.entrance;
+    if (!e) continue;
+    const d = Math.hypot(e.x - px, e.y - py);
+    if (d > 72) continue;
+    const label = loc.kind === 'busStop' ? `${loc.name} — bus times`
+      : loc.kind === 'railStation' ? `${loc.name} — board train`
+      : 'Subway Entrance — ride the subway';
+    candidates.push({ kind: loc.kind, label, x: e.x, y: e.y, dist: d, location: loc });
+  }
+
   // Police stations (designated points on walkable ground by the road network).
   for (const s of world.policeStations || []) {
     const d = Math.hypot(s.x - px, s.y - py);

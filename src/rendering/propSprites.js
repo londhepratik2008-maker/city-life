@@ -131,7 +131,8 @@ export class PropSprites {
       case 'sign':
         return makeSign(prop.label || 'CITY LIFE', prop.variant);
       case 'busStop':
-        return makeBusStop();
+        // Classic Expansion: sliced shelter art when loaded, else procedural.
+        return makeBusStopWithArt(this.assets ? this.assets.sprite('busShelter') : null);
       case 'lifeguard':
         return makeLifeguard();
       case 'towel':
@@ -499,6 +500,21 @@ function makeSign(label, variant) {
 }
 
 /* -------------------------------------------------------------- bus stop --- */
+
+/** Compose the sliced shelter sprite with the procedural sign post. */
+function makeBusStopWithArt(shelterImg) {
+  if (!shelterImg) return makeBusStop();
+  const [c, ctx] = canvas(74, 54);
+  px(ctx, 'rgba(0,0,0,0.2)', 4, 48, 52, 4);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(shelterImg, 2, 8, 56, 32);
+  // Sign post (keeps the stop readable at game scale).
+  px(ctx, '#2f3b46', 63, 12, 3, 36);
+  px(ctx, '#d9a32e', 58, 6, 12, 10);
+  px(ctx, '#2b3138', 61, 9, 6, 4);
+  return c;
+}
+
 function makeBusStop() {
   const [c, ctx] = canvas(54, 48);
   px(ctx, 'rgba(0,0,0,0.2)', 5, 43, 45, 4);

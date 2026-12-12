@@ -77,6 +77,7 @@ export class TrafficVehicleAI {
     });
 
     // --- junction / signal behaviour (fresh perception) ---
+    const capBeforeSignal = cap;
     this.signalAction = 'none';
     const approach = env.intersections.approachInfo(v, 320);
     this.approach = approach;
@@ -128,6 +129,24 @@ export class TrafficVehicleAI {
       this.lastSignalState = null;
     }
     if (this.lastSignalState !== 'yellow') this._yellowLatch = null;
+
+    // Bugfix (signal deadlock breaker): the longest legitimate red is
+    // ~26s (22s green + 3s yellow + 1s all-red for the other axis). A
+    // vehicle still held at a stop well past that is deadlocked (e.g.
+    // held by canEnter against a perpendicular stream that never clears,
+    // or an approach computed from a rail-band tile) — commit and proceed;
+    // leader-following caps still apply, so this cannot cause collisions.
+    if (this.signalAction === 'stop' && Math.abs(v.speed || 0) < 3) {
+      this._signalStopT = (this._signalStopT || 0) + dt;
+    } else {
+      this._signalStopT = 0;
+    }
+    if (this._signalStopT > 28) {
+      this.committed = true;
+      this.signalAction = 'proceed';
+      cap = capBeforeSignal;
+      this._signalStopT = 0;
+    }
 
     return Math.max(0, cap);
   }

@@ -1,4 +1,5 @@
 import { generateCity } from './cityGenerator.js';
+import { layRailway } from './railway.js';
 import { TileType } from './tileTypes.js';
 
 const PROP_CELL = 8; // tiles per spatial bucket
@@ -123,5 +124,7 @@ export class World {
 }
 
 export function createWorld(options = {}) {
-  return new World(generateCity(options));
+  const city = generateCity(options);
+  layRailway(city); // Classic Expansion surface railway (deterministic corridor)
+  return new World(city);
 }

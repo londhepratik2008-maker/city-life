@@ -474,7 +474,10 @@ export class TileFactory {
       case TileType.WATER:
         return this.createWater(variant);
       case TileType.ROAD:
-        return this.createAsphalt(variant % 4, false);
+        // Classic Expansion: variant 7 marks a rail level-crossing road tile.
+        return variant === 7 ? this.createRailCrossing() : this.createAsphalt(variant % 4, false);
+      case TileType.RAIL:
+        return this.createRailTrack(variant);
       case TileType.PARKING:
         return this.createAsphalt(variant % 4, true);
       case TileType.SIDEWALK:
@@ -733,6 +736,53 @@ export class TileFactory {
       ctx.fillStyle = 'rgba(38, 40, 45, 0.55)';
       ctx.fillRect(3, 27, 14, 1);
     }
+    return canvas;
+  }
+
+  /** Classic Expansion rail track tile (east-west line): ballast, sleepers, twin rails. */
+  createRailTrack(variant) {
+    const [canvas, ctx] = makeCanvas(32, 32);
+    const rng = new RNG(0xaa11 + variant * 131);
+    ctx.fillStyle = '#5b564c';
+    ctx.fillRect(0, 0, 32, 32);
+    for (let i = 0; i < 40; i++) {
+      ctx.fillStyle = rng.chance(0.5) ? 'rgba(120,112,96,0.5)' : 'rgba(52,48,40,0.5)';
+      ctx.fillRect(rng.int(0, 31), rng.int(0, 31), rng.chance(0.2) ? 2 : 1, 1);
+    }
+    // Sleepers (vertical ties) every 8px — variant shifts the phase.
+    const off = variant % 2 ? 4 : 0;
+    ctx.fillStyle = '#6d4c2f';
+    for (let x = off; x < 32; x += 8) ctx.fillRect(x, 3, 4, 26);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    for (let x = off; x < 32; x += 8) ctx.fillRect(x + 3, 3, 1, 26);
+    // Rails: dark bed, steel top, bright glint.
+    for (const y of [10, 20]) {
+      ctx.fillStyle = '#2e2c28';
+      ctx.fillRect(0, y, 32, 4);
+      ctx.fillStyle = '#9aa0a6';
+      ctx.fillRect(0, y + 1, 32, 2);
+      ctx.fillStyle = '#d7dde2';
+      ctx.fillRect(0, y + 1, 32, 1);
+    }
+    return canvas;
+  }
+
+  /** Level crossing: asphalt with the twin rails + sleepers painted across. */
+  createRailCrossing() {
+    const base = this.createAsphalt(0, false);
+    const [canvas, ctx] = makeCanvas(32, 32);
+    ctx.drawImage(base, 0, 0);
+    ctx.fillStyle = '#6d4c2f';
+    for (let x = 0; x < 32; x += 8) ctx.fillRect(x, 8, 4, 16);
+    for (const y of [10, 20]) {
+      ctx.fillStyle = '#2e2c28';
+      ctx.fillRect(0, y, 32, 4);
+      ctx.fillStyle = '#aeb6bd';
+      ctx.fillRect(0, y + 1, 32, 2);
+    }
+    ctx.fillStyle = 'rgba(255,210,60,0.85)';
+    ctx.fillRect(0, 0, 32, 2);
+    ctx.fillRect(0, 30, 32, 2);
     return canvas;
   }
 

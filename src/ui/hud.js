@@ -105,7 +105,7 @@ export class HUD {
     this._updateLocation(world.locationAtPixel(world.spawn.x, world.spawn.y), true);
   }
 
-  update(dt, { player, camera, fps, showFps, wanted = null, economy = null, mission = null, missionMarker = null, policeVehicles = [], airVehicles = [], race = null, progression = null }) {
+  update(dt, { player, camera, fps, showFps, wanted = null, economy = null, mission = null, missionMarker = null, policeVehicles = [], airVehicles = [], race = null, progression = null, score = null, transit = null }) {
     this.time += dt;
 
     this._updateLocation(
@@ -118,10 +118,10 @@ export class HUD {
     this._updateDrift(player);
     this._updateWanted(wanted);
     this._updateCash(economy);
-    this._updateLevel(progression);
+    this._updateLevel(progression, score);
     this._updateMission(mission);
     this._updateRace(race);
-    this._updateMinimap(player, camera, dt, missionMarker, policeVehicles, airVehicles);
+    this._updateMinimap(player, camera, dt, missionMarker, policeVehicles, airVehicles, transit);
 
     this.bannerTimer = Math.max(0, this.bannerTimer - dt);
     if (this.bannerTimer === 0 && this.banner.classList.contains('visible')) {
@@ -246,10 +246,11 @@ export class HUD {
       level === 0 ? '#8d938d' : level === 1 ? '#ffd75e' : level === 2 ? '#f0a24c' : level === 3 ? '#f07a4c' : '#ff5a4c';
   }
 
-  /** Phase 12: level + XP bar. */
-  _updateLevel(progression) {
+  /** Phase 12: level + XP bar. Classic Expansion appends the hybrid score. */
+  _updateLevel(progression, score = null) {
     if (!progression) return;
-    const label = `LV ${progression.level} · ${progression.title}`;
+    const label = `LV ${progression.level} · ${progression.title}`
+      + (Number.isFinite(score) ? ` · ${Math.round(score).toLocaleString('en-US')} PTS` : '');
     if (this.levelValue && this.levelValue.textContent !== label) this.levelValue.textContent = label;
     if (this.xpFill) this.xpFill.style.width = `${Math.round(progression.levelProgress * 100)}%`;
   }
@@ -314,7 +315,7 @@ export class HUD {
     if (this.raceBest) this.raceBest.textContent = `BEST ${formatLapTime(race.bestLapMs)}`;
   }
 
-  _updateMinimap(player, camera, dt, missionMarker = null, policeVehicles = [], airVehicles = []) {
+  _updateMinimap(player, camera, dt, missionMarker = null, policeVehicles = [], airVehicles = [], transit = null) {
     if (!this.mmCtx) return;
     const ctx = this.mmCtx;
     const ts = this.world.tileSize;
@@ -354,12 +355,21 @@ export class HUD {
     ctx.restore();
 
     // Phase 8 functional-location blips (gas/garage/hospital/dealer/safe).
-    const LOC_COLOURS = { gas: '#ffd23c', garage: '#5aa8ff', hospital: '#ff6b81', dealership: '#c792ff', safehouse: '#7ee08a' };
+    const LOC_COLOURS = { gas: '#ffd23c', garage: '#5aa8ff', hospital: '#ff6b81', dealership: '#c792ff', safehouse: '#7ee08a', busStop: '#4fd78a', railStation: '#f2f2f2', subwayEntrance: '#39d5ff' };
     for (const loc of this.world.locations || []) {
       const colour = LOC_COLOURS[loc.kind];
       if (!colour) continue;
       ctx.fillStyle = colour;
       ctx.fillRect(loc.x / ts - 0.7, loc.y / ts - 0.7, 1.6, 1.6);
+    }
+
+    // Classic Expansion transit: bus blips (blue) + train blips (white bars).
+    // (The rail line itself is repainted into the minimap base.)
+    if (transit) {
+      ctx.fillStyle = '#5aa8ff';
+      for (const b of transit.buses || []) ctx.fillRect(b.x / ts - 0.8, b.y / ts - 0.8, 1.8, 1.8);
+      ctx.fillStyle = '#ffffff';
+      for (const t of transit.trains || []) ctx.fillRect(t.x / ts - 3, t.y / ts - 0.6, 6, 1.3);
     }
 
     // Mission marker blip (green = pickup, amber = dropoff).

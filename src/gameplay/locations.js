@@ -24,6 +24,10 @@ export const LocationKind = Object.freeze({
   SHOP: 'shop',
   PARKING: 'parking',
   STATION: 'station',
+  // Classic Expansion transit points (entrance-only: no building attached).
+  BUS_STOP: 'busStop',
+  RAIL_STATION: 'railStation',
+  SUBWAY: 'subwayEntrance',
 });
 
 const FOOD_SIGNS = new Set(['DINER', 'CAFE', 'SUSHI', 'TACOS', 'BAKERY', 'DELI', 'MARKET', 'PIZZA', 'SCOOPS']);
@@ -42,6 +46,9 @@ const LOCATION_TITLES = {
   safehouse: 'SAFEHOUSE',
   parking: 'PARKING LOT',
   station: 'POLICE STATION',
+  busStop: 'BUS STOP',
+  railStation: 'RAIL STATION',
+  subwayEntrance: 'SUBWAY',
 };
 
 export function locationTitle(kind) {
@@ -165,6 +172,29 @@ export function designateLocations(world) {
     return d(a) - d(b);
   });
   assign(LocationKind.SAFEHOUSE, houses, 3, { minDist: 1100, nameFor: (_b, i) => SAFEHOUSE_NAMES[i % SAFEHOUSE_NAMES.length] });
+
+  // Classic Expansion transit points. Entrance-only locations (building
+  // stays null): the interaction finder surfaces them by proximity.
+  const transit = (kind, name, x, y, extra = {}) => {
+    const loc = { kind, name, building: null, entrance: { x, y, tx: Math.floor(x / ts), ty: Math.floor(y / ts) }, x, y, ...extra };
+    locations.push(loc);
+    return loc;
+  };
+  // Bus stops: the four procedural busStop props the generator placed.
+  (world.props || []).filter((p) => p.type === 'busStop').forEach((p, i) => {
+    transit(LocationKind.BUS_STOP, `Bus Stop #${i + 1}`, p.x, p.y, { tx: p.tx, ty: p.ty });
+  });
+  // Rail stations: platform points laid by world/railway.js.
+  for (const s of (world.rail && world.rail.stations) || []) {
+    transit(LocationKind.RAIL_STATION, s.name, s.x, s.y, { tx: s.tx, ty: s.ty, station: s });
+  }
+  // Subway entrances: three parking-lot centres, spread across the city.
+  const lots = world.parkingLots || [];
+  const picks = [0, Math.floor(lots.length / 2), lots.length - 1].filter((v, i, a) => lots[v] && a.indexOf(v) === i);
+  for (const i of picks) {
+    const lot = lots[i];
+    transit(LocationKind.SUBWAY, 'Subway Entrance', (lot.x + lot.w / 2) * ts, (lot.y + lot.h / 2) * ts);
+  }
 
   world.locations = locations;
   world.locationByBuilding = byBuilding;

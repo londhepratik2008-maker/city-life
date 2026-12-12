@@ -19,7 +19,9 @@ import { STORY_CHAPTERS } from './storyMissions.js';
  * Rewards flow through Economy; notifications through onNotify.
  */
 export class MissionSystem {
-  constructor(world, economy, { legacy = null, raceManager = null, roadGraph = null, onNotify = null, onMissionEvent = null, rng = Math.random, apiProvider = null } = {}) {
+  constructor(world, economy, { legacy = null, raceManager = null, roadGraph = null, onNotify = null, onMissionEvent = null, rng = Math.random, apiProvider = null, passengerService = null } = {}) {
+    // Classic Expansion: {spawn(x,y)->ped, board(ped, vehicle), drop(ped,x,y), remove(ped)}
+    this.passengerService = passengerService;
     this.world = world;
     this.economy = economy;
     this.legacy = legacy;
@@ -51,6 +53,7 @@ export class MissionSystem {
       player: { x: player.x, y: player.y },
       driving: ctx.driving !== false,
       ownedCount: ctx.ownedCount || 0,
+      vehicle: ctx.possessedVehicle || ctx.vehicle || null,
       hour: ctx.hour ?? 12,
       wantedLevel: ctx.wantedLevel || 0,
       districtKey: loc ? loc.key : 'edge',
@@ -99,8 +102,25 @@ export class MissionSystem {
       mission.description = mission.par ? 'Time trial — beat the par time' : 'Race — finish the lap';
       this._prevRacePhase = this.race.phase;
     }
+    // Classic Expansion: taxi fares get an embodied waiting passenger.
+    if (mission.category === 'taxi' && this.passengerService && mission.objectives.length >= 2) {
+      try { mission._passengerPed = this.passengerService.spawn(mission.objectives[0].x, mission.objectives[0].y); } catch { mission._passengerPed = null; }
+      mission._passengerBoarded = false;
+    }
     this._notify(mission.source === 'story' ? `STORY: ${mission.title.toUpperCase()}` : `NEW MISSION — ${mission.title.toUpperCase()}`, 2.6);
     return mission;
+  }
+
+  /** Release a taxi passenger (drop at x,y, or remove entirely on failure). */
+  _clearPassenger(mission, x, y) {
+    const ped = mission && mission._passengerPed;
+    if (!ped || !this.passengerService) return;
+    mission._passengerPed = null;
+    mission._passengerBoarded = false;
+    try {
+      if (x == null) this.passengerService.remove(ped);
+      else this.passengerService.drop(ped, x, y);
+    } catch { /* passenger cleanup must never break mission flow */ }
   }
 
   /** Try to start the next mission (story first, then events, then generated). */
@@ -133,6 +153,8 @@ export class MissionSystem {
   }
 
   _complete(mission, rewardOverride = null) {
+    const lastObj = mission.objectives[mission.objectives.length - 1];
+    if (mission._passengerPed) this._clearPassenger(mission, lastObj ? lastObj.x : this._lastPlayer?.x, lastObj ? lastObj.y : this._lastPlayer?.y);
     const reward = rewardOverride != null ? rewardOverride : mission.reward;
     if (mission.delegate !== 'legacyDelivery') {
       this.economy.earn(reward, `mission:${mission.category}`);
@@ -154,6 +176,7 @@ export class MissionSystem {
   }
 
   _fail(mission, reason = 'failed') {
+    if (mission._passengerPed) this._clearPassenger(mission); // remove from world
     this.stats.failed++;
     if (this.onMissionEvent) this.onMissionEvent('fail', mission);
     this._notify(`${mission.title.toUpperCase()} FAILED — ${reason.toUpperCase()}`, 2.4);
@@ -249,6 +272,16 @@ export class MissionSystem {
       done = !!loc && loc.key === obj.district;
     }
     if (done) {
+      // Classic Expansion taxi passenger: board at pickup, drop at dropoff.
+      if (m.category === 'taxi' && this.passengerService && m._passengerPed) {
+        if (m.objectiveIndex === 0 && !m._passengerBoarded) {
+          m._passengerBoarded = true;
+          try { this.passengerService.board(m._passengerPed, full.vehicle || player); } catch { /* visual only */ }
+          this._notify('PASSENGER ABOARD — DRIVE CAREFULLY!', 1.8);
+        } else if (m.objectiveIndex >= m.objectives.length - 1 && m._passengerBoarded) {
+          this._clearPassenger(m, obj.x, obj.y);
+        }
+      }
       m.objectiveIndex++;
       if (m.objectiveIndex >= m.objectives.length) this._complete(m);
       else this._notify(`CONTINUE — ${m.objectives[m.objectiveIndex].label || 'next objective'}`, 1.8);

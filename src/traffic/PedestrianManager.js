@@ -51,6 +51,7 @@ export const NpcState = Object.freeze({
   REACTING: 'reacting',
   RETURNING: 'returning',
   BLOCKED_BY_VEHICLE: 'blocked_by_vehicle',
+  RIDING: 'riding', // Classic Expansion: seated passenger inside a vehicle (hidden)
 });
 /** How long (s) an NPC taunts the player before detouring. */
 export const BLOCKED_TAUNT_DURATION = 1.3;
@@ -139,6 +140,8 @@ export class PedestrianManager {
       crossDir: null, crossSteps: 0, line: null,
       walkCycle: 0, age: 0, talkCooldown: 0, decideT: 0,
       memory: null,
+      // Classic Expansion passenger flag (taxi/bus): exempt from recycling.
+      isPassenger: false, _rideVehicle: null,
       // Blocked-vehicle avoidance (Phase 6).
       _blockedStallT: 0,
       _blockedVehicle: null,
@@ -176,6 +179,8 @@ export class PedestrianManager {
     ped.crossDir = null;
     ped.crossSteps = 0;
     ped.line = null;
+    ped.isPassenger = false;
+    ped._rideVehicle = null;
     ped.walkCycle = Math.random() * 40;
     ped.age = 0;
     ped.talkCooldown = Math.random() * 6;
@@ -462,6 +467,78 @@ export class PedestrianManager {
     return false;
   }
 
+  /* ------------------------------------------------- Classic Expansion passengers --- */
+
+  /** Spawn a waiting passenger at the walkable tile nearest (x,y). Returns ped or null. */
+  spawnPassengerAt(x, y) {
+    const ts = this.world.tileSize;
+    const cx = Math.floor(x / ts);
+    const cy = Math.floor(y / ts);
+    // Deterministic expanding-ring search for genuinely walkable ground —
+    // pickups sit on road tiles, so a bounded random probe that "falls
+    // back" to the road centre could strand the passenger in traffic.
+    let tile = null;
+    for (let r = 0; r <= 8 && !tile; r++) {
+      for (let dy = -r; dy <= r && !tile; dy++) {
+        for (let dx = -r; dx <= r && !tile; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          if (this._walkable(cx + dx, cy + dy)) tile = { tx: cx + dx, ty: cy + dy };
+        }
+      }
+    }
+    if (!tile) return null;
+    const ped = this._acquire();
+    ped.tx = tile.tx; ped.ty = tile.ty;
+    ped.prevTx = -1; ped.prevTy = -1;
+    ped.x = (tile.tx + 0.5) * ts;
+    ped.y = (tile.ty + 0.5) * ts;
+    ped.speed = 34;
+    ped.variant = Math.floor(Math.random() * 100000);
+    ped.angle = Math.random() * Math.PI * 2;
+    this._resetIdentity(ped, tile.tx, tile.ty);
+    ped.isPassenger = true;
+    this._setState(ped, NpcState.STANDING, 3);
+    this.active.push(ped);
+    this.stats.spawned++;
+    return ped;
+  }
+
+  /** Seat a passenger inside a vehicle: hidden + synced until dropped. */
+  boardPassenger(ped, vehicle) {
+    if (!ped) return false;
+    ped.state = NpcState.RIDING;
+    ped.prevState = NpcState.RIDING;
+    ped.stateT = 0;
+    ped.moving = false;
+    ped._rideVehicle = vehicle || null;
+    return true;
+  }
+
+  /** Put a riding/waiting passenger back on the ground near (x,y) and resume life. */
+  dropPassenger(ped, x, y) {
+    if (!ped) return;
+    const ts = this.world.tileSize;
+    const tile = this._findWalkableNear(Math.floor(x / ts), Math.floor(y / ts), 5) || { tx: ped.tx, ty: ped.ty };
+    ped.tx = tile.tx; ped.ty = tile.ty;
+    ped.prevTx = -1; ped.prevTy = -1;
+    ped.x = (tile.tx + 0.5) * ts;
+    ped.y = (tile.ty + 0.5) * ts;
+    ped.isPassenger = false;
+    ped._rideVehicle = null;
+    ped.memory.homeTile = { tx: tile.tx, ty: tile.ty };
+    this._setState(ped, NpcState.WALKING);
+  }
+
+  /** Remove a passenger from the world entirely (mission failed cleanup). */
+  releasePassenger(ped) {
+    if (!ped) return;
+    const i = this.active.indexOf(ped);
+    if (i >= 0) this.active.splice(i, 1);
+    ped.isPassenger = false;
+    ped._rideVehicle = null;
+    this._release(ped);
+  }
+
   /**
    * @param {object} [context] optional world context from Game:
    *   { hour, wantedLevel, playerSpeed, isNight } — defaults keep the
@@ -493,12 +570,18 @@ export class PedestrianManager {
     const ts = this.world.tileSize;
     for (let i = this.active.length - 1; i >= 0; i--) {
       const ped = this.active[i];
+      // Classic Expansion: a seated passenger just follows their vehicle.
+      if (ped.state === NpcState.RIDING) {
+        ped.age += dt;
+        if (ped._rideVehicle) { ped.x = ped._rideVehicle.x; ped.y = ped._rideVehicle.y; }
+        continue;
+      }
       ped.age += dt;
       ped.talkCooldown = Math.max(0, ped.talkCooldown - dt);
       const dcx = ped.x - centre.x;
       const dcy = ped.y - centre.y;
       const distToPlayer2 = dcx * dcx + dcy * dcy;
-      if (distToPlayer2 > 1150 * 1150) {
+      if (distToPlayer2 > 1150 * 1150 && !ped.isPassenger) {
         this.active.splice(i, 1);
         this._release(ped);
         continue;
@@ -529,10 +612,12 @@ export class PedestrianManager {
         ped.talkCooldown = 14 + Math.random() * 16;
         this._setState(ped, NpcState.WALKING);
       } else if (ped.state === NpcState.STANDING && ped.stateT <= 0) {
-        this._decide(ped, hour, context);
+        // A waiting taxi passenger holds their spot until picked up.
+        if (ped.isPassenger) ped.stateT = 3;
+        else this._decide(ped, hour, context);
       } else if (ped.state === NpcState.WAITING && ped.stateT <= 0) {
         this._decide(ped, hour, context);
-      } else if (ped.decideT <= 0 && ped.state !== NpcState.CROSSING && ped.state !== NpcState.REACTING &&
+      } else if (ped.decideT <= 0 && !ped.isPassenger && ped.state !== NpcState.CROSSING && ped.state !== NpcState.REACTING &&
                  ped.state !== NpcState.TRAVELLING && ped.state !== NpcState.RETURNING) {
         // Routine trips only re-decide on arrival — never mid-road-crossing.
         this._decide(ped, hour, context);

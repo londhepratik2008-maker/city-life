@@ -136,12 +136,14 @@ function fakeStorage(initial = {}) {
 /* ---- radio: station cycling + off state (no audio hardware) ---- */
 {
   const radio = new RadioManager();
-  const labels = [radio.stationLabel(), radio.nextStation(), radio.nextStation(), radio.nextStation()];
+  // Classic Expansion expanded the dial to 5 music stations + Off (last row).
+  const labels = [radio.stationLabel()];
+  for (let i = 0; i < RADIO_STATIONS.length; i++) labels.push(radio.nextStation());
   check('radio: cycles stations and wraps to the first',
     labels[0] === RADIO_STATIONS[0].name && labels[1] === RADIO_STATIONS[1].name &&
-    labels[2] === 'Radio Off' && labels[3] === RADIO_STATIONS[0].name && radio.isOff === false,
+    labels[RADIO_STATIONS.length - 1] === 'Radio Off' && labels[RADIO_STATIONS.length] === RADIO_STATIONS[0].name && radio.isOff === false,
     labels.join(' -> '));
-  radio.setStationIndex(2);
+  radio.setStationIndex(RADIO_STATIONS.length - 1);
   check('radio: persisted index restores Off state', radio.isOff && radio.stationLabel() === 'Radio Off');
   radio.update(0.016); // must be a safe no-op without an AudioContext
   check('radio: update without init is a safe no-op', true);

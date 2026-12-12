@@ -31,7 +31,18 @@ export function lightingAt(hour) {
   else if (h < 6.5) night = 1 - smooth((h - 4.5) / 2);
   const dawn = h >= 5 && h < 8 ? Math.sin(((h - 5) / 3) * Math.PI) : 0;
   const dusk = h >= 16.5 && h < 20 ? Math.sin(((h - 16.5) / 3.5) * Math.PI) : 0;
-  return { night, dawn, dusk, isNight: night > 0.5 };
+  // Classic Expansion named presentation phases (noon / sunset / dusk):
+  // continuous factors so the tint can crossfade without popping.
+  const noon = h >= 10.5 && h < 15.5 ? Math.sin(((h - 10.5) / 5) * Math.PI) : 0;
+  const sunset = h >= 17 && h < 19.8 ? Math.sin(((h - 17) / 2.8) * Math.PI) : 0;
+  let phase = 'afternoon';
+  if (h >= 19.8 && h < 21) phase = 'dusk'; // twilight window before full night
+  else if (night > 0.5) phase = 'night';
+  else if (h >= 5 && h < 8.5) phase = 'dawn';
+  else if (h >= 17) phase = 'sunset';
+  else if (h >= 10.5 && h < 15.5) phase = 'noon';
+  else if (h >= 8.5 && h < 10.5) phase = 'morning';
+  return { night, dawn, dusk, noon, sunset, phase, isNight: night > 0.5 };
 }
 
 export class WeatherManager {

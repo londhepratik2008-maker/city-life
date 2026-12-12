@@ -32,6 +32,7 @@ export class Renderer {
       x: Math.random(), y: Math.random(), len: 0.02 + Math.random() * 0.03, speed: 0.7 + Math.random() * 0.7,
     }));
     this._fogSprite = null;
+    this._lampGlowSprite = null; // Classic Expansion: cached night-glow sprite (no per-lamp gradients)
   }
 
   resize(width, height, dpr) {
@@ -50,7 +51,7 @@ export class Renderer {
   }
 
   render(state) {
-    const { camera, player, traffic, time, effects, missionMarker, airTraffic, trafficLights, pedestrians, playerDamage, playerVehicle = null, character = null, weather = null, lighting = null, collectibles = [] } = state;
+    const { camera, player, traffic, time, effects, missionMarker, airTraffic, trafficLights, pedestrians, playerDamage, playerVehicle = null, character = null, weather = null, lighting = null, collectibles = [], trains = null } = state;
     this._weather = weather; // Phase 11
     this._lighting = lighting || { night: 0, dawn: 0, dusk: 0 };
     this._playerVehicle = playerVehicle; // Phase 7: TrafficVehicle being driven, or null (own car)
@@ -82,6 +83,7 @@ export class Renderer {
     this._drawRoadMarkings(ctx, view, offsetX, offsetY);
     if (effects) effects.drawSkidMarks(ctx, offsetX, offsetY, view);
     this._drawBuildings(ctx, view, offsetX, offsetY);
+    if (trains && trains.length) this._drawTrains(ctx, view, offsetX, offsetY, trains); // Classic Expansion rail
     this._drawPropsAndCar(ctx, view, offsetX, offsetY, player, traffic, pedestrians || [], character);
     if (trafficLights) this._drawTrafficLights(ctx, view, offsetX, offsetY, trafficLights);
     this._drawIncidentCones(ctx, view, offsetX, offsetY);
@@ -123,26 +125,64 @@ export class Renderer {
     }
   }
 
-  /** Phase 12: glowing cash-stash markers for uncollected points. */
+  /**
+   * Phase 12 collectibles: hidden cash stashes. Classic Expansion draws
+   * the sliced spinning-coin sheet (8 frames, 56px cells) when available,
+   * falling back to the original procedural gold box.
+   */
   _drawCollectibles(ctx, view, offsetX, offsetY, time, items) {
     if (!items || !items.length) return;
     const pulse = 0.6 + 0.4 * Math.sin(time * 4);
+    const coinImg = this.assets ? this.assets.sprite('coinSheet') : null;
+    const frame = coinImg ? Math.floor(time * 6) % 8 : 0;
     for (const p of items) {
       const x = Math.round(p.x - offsetX);
       const y = Math.round(p.y - offsetY);
       if (x < -30 || y < -30 || x > view.w + 30 || y > view.h + 30) continue;
       ctx.save();
       ctx.translate(x, y);
-      ctx.fillStyle = `rgba(255,210,60,${0.25 * pulse})`;
+      ctx.fillStyle = `rgba(255,210,60,${0.20 * pulse})`;
       ctx.beginPath();
-      ctx.arc(0, 0, 10 + 3 * pulse, 0, Math.PI * 2);
+      ctx.arc(0, 0, 12 + 3 * pulse, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#8a6a1f';
-      ctx.fillRect(-6, -4, 12, 9);
-      ctx.fillStyle = '#ffd23c';
-      ctx.fillRect(-6, -4, 12, 3);
-      ctx.fillRect(-1, -4, 2, 9);
+      if (coinImg) {
+        // Gentle bob so the stash reads as a floating pickup.
+        const bob = Math.round(Math.sin(time * 3 + p.x * 0.01) * 2);
+        ctx.drawImage(coinImg, frame * 56, 0, 56, 56, -14, -16 + bob, 28, 28);
+      } else {
+        ctx.fillStyle = '#8a6a1f';
+        ctx.fillRect(-6, -4, 12, 9);
+        ctx.fillStyle = '#ffd23c';
+        ctx.fillRect(-6, -4, 12, 3);
+        ctx.fillRect(-1, -4, 2, 9);
+      }
       ctx.restore();
+    }
+  }
+
+  /** Classic Expansion: surface trains (4-car sets from the sliced sheet). */
+  _drawTrains(ctx, view, offsetX, offsetY, trains) {
+    const img = this.assets ? this.assets.sprite('trainCars') : null;
+    for (const t of trains) {
+      const y = Math.round(t.y - offsetY);
+      if (y < -60 || y > view.h + 60) continue;
+      const len = 4 * 180;
+      const centre = t.x - t.dir * (len / 2);
+      if (centre + len / 2 < offsetX - 40 || centre - len / 2 > offsetX + view.w + 40) continue;
+      if (!img) {
+        ctx.fillStyle = '#8f979e';
+        ctx.fillRect(Math.round(centre - len / 2 - offsetX), y - 18, len, 36);
+        continue;
+      }
+      for (let i = 0; i < 4; i++) {
+        const carX = t.x - t.dir * (i * 180 + 90); // car centre in world px
+        const sx = Math.round(carX - offsetX);
+        ctx.save();
+        ctx.translate(sx, y);
+        if (t.dir < 0) ctx.scale(-1, 1);
+        ctx.drawImage(img, i * 180, 0, 180, 44, -88, -21, 176, 42);
+        ctx.restore();
+      }
     }
   }
 
@@ -559,6 +599,7 @@ export class Renderer {
       sortable.push({ y: vehicle.y + 24, traffic: true, vehicle });
     }
     for (const ped of pedestrians) {
+      if (ped.state === 'riding') continue; // Classic Expansion: seated passenger, hidden inside the vehicle
       sortable.push({ y: ped.y + 8, ped });
     }
     // Phase 7: the on-foot player character (char_player sheet, same
@@ -933,6 +974,32 @@ export class Renderer {
     const dh = Math.round(image.height * scale);
     const x = Math.round(prop.x - offsetX);
     const y = Math.round(prop.y - offsetY);
+
+    // Classic Expansion night presentation: street lamps glow after dark.
+    // Cached radial sprite (created once, fog-sprite pattern) — allocating a
+    // gradient per lamp per frame was a needless hot-path cost.
+    const night = this._lighting?.night || 0;
+    if (prop.type === 'lamp' && night > 0.25) {
+      if (!this._lampGlowSprite && typeof document !== 'undefined' && typeof ctx.createRadialGradient === 'function') {
+        try {
+          const c = document.createElement('canvas');
+          c.width = 96; c.height = 96;
+          const lc = c.getContext('2d');
+          const grad = lc.createRadialGradient(48, 48, 2, 48, 48, 48);
+          grad.addColorStop(0, 'rgba(255,224,150,1)');
+          grad.addColorStop(1, 'rgba(255,224,150,0)');
+          lc.fillStyle = grad;
+          lc.fillRect(0, 0, 96, 96);
+          this._lampGlowSprite = c;
+        } catch { this._lampGlowSprite = null; }
+      }
+      if (this._lampGlowSprite) {
+        ctx.save();
+        ctx.globalAlpha = 0.34 * night;
+        ctx.drawImage(this._lampGlowSprite, x + 5 - 48, y - dh + 12 - 48, 96, 96);
+        ctx.restore();
+      }
+    }
 
     if (info.rotatable && prop.rotation) {
       ctx.save();

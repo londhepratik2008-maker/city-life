@@ -37,11 +37,14 @@ const ts = world.tileSize;
   const kinds = [LocationKind.GAS, LocationKind.GARAGE, LocationKind.HOSPITAL, LocationKind.RESTAURANT, LocationKind.DEALERSHIP, LocationKind.SAFEHOUSE];
   check('locations: all six kinds designated', kinds.every((k) => (counts[k] || 0) >= 1),
     JSON.stringify(counts));
-  const uniqueBuildings = new Set(locations.map((l) => l.building));
+  // Classic Expansion: transit points (busStop/railStation/subwayEntrance)
+  // are entrance-only with building=null — uniqueness applies to attached ones.
+  const attached = locations.filter((l) => l.building);
+  const uniqueBuildings = new Set(attached.map((l) => l.building));
   const entrancesOk = locations.every((l) => l.entrance && !world.isSolidAtPixel(l.entrance.x, l.entrance.y));
   const gasPriced = locations.filter((l) => l.kind === 'gas').every((l) => l.fuelPrice >= 0.9 && l.fuelPrice <= 1.6);
   check('locations: one use per building, standable entrances, gas prices',
-    uniqueBuildings.size === locations.length && entrancesOk && gasPriced,
+    uniqueBuildings.size === attached.length && entrancesOk && gasPriced,
     `n=${locations.length} unique=${uniqueBuildings.size}`);
 }
 

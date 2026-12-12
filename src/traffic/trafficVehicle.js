@@ -400,6 +400,15 @@ export class TrafficVehicle {
       const back = this.exitsAt(world, tx, ty);
       return back.length > 0 ? back[0] : this.headingIndex; // dead end: U-turn if possible
     }
+    // Bugfix (rail-band trap): on the railway corridor rows, vehicles may
+    // only travel north/south through crossings. Allowing E/W exits at
+    // crossing tiles sent cars onto the tracks, where lane logic has no
+    // road to follow and they froze (signal-held) for up to a minute.
+    const railRow = world.rail && world.rail.rowTy;
+    if (Number.isFinite(railRow) && (ty === railRow || ty === railRow + 1)) {
+      const nsOnly = exits.filter((hi) => hi === 0 || hi === 2);
+      if (nsOnly.length > 0) exits = nsOnly;
+    }
     if (exits.length === 1) return exits[0];
     const right = (this.headingIndex + 1) % 4;
     const left = (this.headingIndex + 3) % 4;
@@ -545,6 +554,11 @@ export class TrafficVehicle {
    *   same lane (computed by the manager), or -1 when there is no leader.
    */
   update(dt, world, leaderSpeed = -1) {
+    // Bugfix (defense in depth): a detonated vehicle is a wreck and must
+    // never drive, regardless of which manager calls update(). Managers
+    // also skip speed integration for wrecks; this guard covers every
+    // caller (military path previously missed it entirely).
+    if ((this.damage || 0) >= 100) { this.speed = 0; this.throttle = 0; this.brake = 1; return; }
     const cfg = this.cfg;
     if (!Number.isFinite(dt) || dt <= 0) dt = 1 / 60;
     this.spawnAge += dt;
@@ -556,23 +570,46 @@ export class TrafficVehicle {
     const usingRoute = this.route.length > 0 && this.routeIndex < this.route.length;
 
     if (usingRoute) {
-      wp = this.route[this.routeIndex];
-      const arriveRadius = wp.corner ? 5 : ROUTE_ARRIVE_RADIUS;
-      const prevWp = this.route[this.routeIndex - 1] || { x: this.x, y: this.y };
-      const sdx = wp.x - prevWp.x;
-      const sdy = wp.y - prevWp.y;
-      const sl = Math.hypot(sdx, sdy) || 1;
-      const passed =
-        (this.x - wp.x) * (sdx / sl) + (this.y - wp.y) * (sdy / sl) > 0;
-      if (Math.hypot(wp.x - this.x, wp.y - this.y) < arriveRadius || passed) {
-        this.routeIndex += 1;
-        if (this.routeIndex >= this.route.length) {
-          this.route = [];
-          this.routePending = false;
-          this._initTargetTile(world);
-          wp = null;
-        } else {
-          wp = this.route[this.routeIndex];
+      // Bugfix (pursuit off-road circling): the sustained-off-road recovery
+      // below only ran in free-drive mode, so a routed vehicle (e.g. a
+      // pursuing cruiser replanned mid-turn) could circle on sidewalks
+      // indefinitely — pure-pursuit's rolling target never converges from
+      // a parallel sidewalk. After >0.75s off-road, HOLD on the nearest
+      // remaining waypoint (no advance) until the centre is on road again;
+      // brief corner clips (<0.75s) follow the route normally.
+      const rt = this.tileAtPixel(world);
+      const routeCentreIsRoad = this.isRoadTile(world, rt.tx, rt.ty);
+      this._offRoadTimer = routeCentreIsRoad ? 0 : this._offRoadTimer + dt;
+      if (routeCentreIsRoad) this._routeHold = false;
+      else if (this._offRoadTimer > 0.75) this._routeHold = true;
+      if (this._routeHold) {
+        let best = this.routeIndex;
+        let bd = Infinity;
+        for (let k = this.routeIndex; k < this.route.length; k++) {
+          const p = this.route[k];
+          const d = (p.x - this.x) * (p.x - this.x) + (p.y - this.y) * (p.y - this.y);
+          if (d < bd) { bd = d; best = k; }
+        }
+        wp = this.route[best];
+      } else {
+        wp = this.route[this.routeIndex];
+        const arriveRadius = wp.corner ? 5 : ROUTE_ARRIVE_RADIUS;
+        const prevWp = this.route[this.routeIndex - 1] || { x: this.x, y: this.y };
+        const sdx = wp.x - prevWp.x;
+        const sdy = wp.y - prevWp.y;
+        const sl = Math.hypot(sdx, sdy) || 1;
+        const passed =
+          (this.x - wp.x) * (sdx / sl) + (this.y - wp.y) * (sdy / sl) > 0;
+        if (Math.hypot(wp.x - this.x, wp.y - this.y) < arriveRadius || passed) {
+          this.routeIndex += 1;
+          if (this.routeIndex >= this.route.length) {
+            this.route = [];
+            this.routePending = false;
+            this._initTargetTile(world);
+            wp = null;
+          } else {
+            wp = this.route[this.routeIndex];
+          }
         }
       }
     }
