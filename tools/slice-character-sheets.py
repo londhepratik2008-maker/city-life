@@ -3,7 +3,7 @@
 
 Sources (AI-generated sheets on black backgrounds):
   ASSETS/player/main_player.jpg            4 cols x 4 rows: frames x [down, up, left, right]
-  ASSETS/npcs&their animations/column_N_animation.jpg
+  ASSETS/npc-their-animations/column_N_animation.jpg
       8 cols x 8 rows = 4 characters, each 4 frames x [down, left, right, up]
       (top-left, top-right, bottom-left, bottom-right quadrants)
 
@@ -202,7 +202,7 @@ def main():
         if before >= 0:
             fixed.append("player.png (right row mirrored)")
 
-    npc_dir = os.path.join(ROOT, "ASSETS", "npcs&their animations")
+    npc_dir = os.path.join(ROOT, "ASSETS", "npc-their-animations")
     npc_index = 0
     for name in sorted(os.listdir(npc_dir)):
         if not name.startswith("column_") or not name.endswith(".jpg"):

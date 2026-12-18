@@ -3,6 +3,7 @@
 globalThis.document = {
   createElement: () => ({ width: 0, height: 0, getContext: () => ({ fillStyle: '', fillRect() {} }) }),
 };
+import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 const base = new URL('../src/', import.meta.url).href;
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -11,7 +12,7 @@ const { TileType } = await import(base + 'world/tileTypes.js');
 const { PedestrianManager, NpcState, PED_ARRIVAL_RADIUS_PX, PED_TURN_RATE } = await import(base + 'traffic/PedestrianManager.js');
 const { NPC_APPEARANCE_COUNT, PERSONALITIES, pedDensityFactor, activityFor, getAmbientLine, setConversationProvider } = await import(base + 'npcs/NpcCatalog.js');
 const { TrafficLightManager } = await import(base + 'traffic/TrafficLightManager.js');
-const { ASSET_MANIFEST } = await import(base + 'ASSETS/assetManifest.js');
+const { ASSET_MANIFEST } = await import(base + 'assets/assetManifest.js');
 
 let failures = 0;
 const check = (name, cond, extra = '') => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${name} ${extra}`); if (!cond) failures++; };
@@ -132,14 +133,20 @@ pm.update(1 / 60, player, [], { hour: 9, playerSpeed: 0 });
 /* ---- conversation: friendly NPC + stopped player ---- */
 {
   let talked = null;
-  // Keep the "player point" beside a guaranteed-friendly NPC (moving the
-  // point, never the ped) and wait for the per-frame conversation roll.
-  let target = pm.active.find((p) => p.state === 'walking' || p.state === 'standing') || pm.active[0];
+  // Keep the "player point" beside a guaranteed-friendly NON-main NPC (moving
+  // the point, never the ped) and wait for the per-frame conversation roll.
+  // Main NPCs are excluded from generic ambient conversations, so pick a
+  // non-main one explicitly.
+  const findFriendlyPed = () => pm.active.find(
+    (p) => (p.state === 'walking' || p.state === 'standing') && !p.isMainNpc)
+    || pm.active.find((p) => p.state === 'walking' || p.state === 'standing')
+    || pm.active[0];
+  let target = findFriendlyPed();
   target.friendliness = 1;
   const fakePlayer = { x: target.x + 30, y: target.y, speed: 0 };
   for (let i = 0; i < 60 * 30 && !talked; i++) {
     if (!pm.active.includes(target) || target.state === 'crossing') {
-      target = pm.active.find((p) => p.state === 'walking' || p.state === 'standing') || target;
+      target = findFriendlyPed();
       target.friendliness = 1;
       fakePlayer.x = target.x + 30;
       fakePlayer.y = target.y;

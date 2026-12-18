@@ -10,6 +10,7 @@ globalThis.document = {
   Math.random = () => { _s = (_s * 1664525 + 1013904223) >>> 0; return _s / 4294967296; };
 }
 
+import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));

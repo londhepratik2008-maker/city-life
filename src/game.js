@@ -818,6 +818,8 @@ export class Game {
       },
       // Phase A1: gold minimap markers for the five named main NPCs.
       mainNpcs: this.pedestrians ? this.pedestrians.mainNpcMarkers() : null,
+      // Phase A3: visible AI mode indicator (live / mock / fallback).
+      aiStatus: this.npcAiService?.statusLabel(),
     });
 
     // Development overlay (F3): spawn radii + population diagnostics.

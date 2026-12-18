@@ -40,6 +40,7 @@ export class HUD {
     this.toast = document.getElementById('toast');
     this.interactPrompt = document.getElementById('interact-prompt'); // Phase 7
     this.weatherChip = document.getElementById('weather-chip'); // Phase 11
+    this.aiStatus = document.getElementById('ai-status'); // Phase A3: AI mode indicator
     this.tutorialCard = document.getElementById('tutorial-card'); // Phase 15
     this.tutorialText = document.getElementById('tutorial-text');
     this.wantedStars = document.getElementById('wanted-stars');
@@ -105,7 +106,7 @@ export class HUD {
     this._updateLocation(world.locationAtPixel(world.spawn.x, world.spawn.y), true);
   }
 
-  update(dt, { player, camera, fps, showFps, wanted = null, economy = null, mission = null, missionMarker = null, policeVehicles = [], airVehicles = [], race = null, progression = null, score = null, transit = null, mainNpcs = null }) {
+  update(dt, { player, camera, fps, showFps, wanted = null, economy = null, mission = null, missionMarker = null, policeVehicles = [], airVehicles = [], race = null, progression = null, score = null, transit = null, mainNpcs = null, aiStatus = null }) {
     this.time += dt;
 
     this._updateLocation(
@@ -134,6 +135,7 @@ export class HUD {
     }
 
     this._updateFps(dt, fps, showFps);
+    this._updateAiStatus(aiStatus);
   }
 
   _updateLocation(location, force) {
@@ -451,6 +453,14 @@ export class HUD {
     if (!text) { this.weatherChip.hidden = true; return; }
     if (this.weatherChip.textContent !== text) this.weatherChip.textContent = text;
     this.weatherChip.hidden = false;
+  }
+
+  /** Phase A3: AI mode chip ("AI LIVE", "AI MOCK", "AI FALLBACK"). */
+  _updateAiStatus(label) {
+    if (!this.aiStatus) return;
+    if (!label) { this.aiStatus.hidden = true; return; }
+    if (this.aiStatus.textContent !== label) this.aiStatus.textContent = label;
+    this.aiStatus.hidden = false;
   }
 
   /** Phase 15 tutorial hint card. */
