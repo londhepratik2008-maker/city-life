@@ -101,6 +101,15 @@ class TrafficManager {
   /** Cheat: force-spawn a civilian vehicle on the nearest road lane to the player. */
   cheatSpawnNearPlayer(player = this._playerRef) {
     const vehicle = this.director.cheatSpawnNear(player);
+    if (vehicle) {
+      // Park it: cheat cars wait for the player instead of driving off like
+      // regular AI traffic (the player can still enter and drive it).
+      vehicle._parkedOwned = true;
+      vehicle.speed = 0;
+      vehicle.targetSpeed = 0;
+      vehicle.state = 'stopped';
+      vehicle.brake = 1;
+    }
     this._syncStats();
     return vehicle;
   }

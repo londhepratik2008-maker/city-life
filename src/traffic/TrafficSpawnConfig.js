@@ -49,8 +49,8 @@ export const REJECT = {
 
 export const TRAFFIC_SPAWN_CONFIG = {
   /* ---------------------------------------------------------- radii */
-  spawnRadiusScreens: 1.5, // candidates spawn within this distance of the camera centre
-  activeRadiusScreens: 2.0, // beyond this a civilian is DISTANT (still simulated)
+  spawnRadiusScreens: 2.2, // candidates spawn within this distance of the camera centre
+  activeRadiusScreens: 2.6, // beyond this a civilian is DISTANT (still simulated)
   cleanupRadiusScreens: 3.0, // beyond this (and off-screen) a civilian is recycled
 
   /* ------------------------------------------------- population targets */
@@ -64,14 +64,14 @@ export const TRAFFIC_SPAWN_CONFIG = {
   /* ------------------------------------------------------ spawn timing */
   spawnIntervalMin: 2, // seconds between attempts at full population...
   spawnIntervalMax: 5, // ...scaled down when far below target (see Director)
-  candidateAttempts: 28, // spawn-point candidates tried per spawn request
+  candidateAttempts: 40, // spawn-point candidates tried per spawn request
 
   /* ---------------------------------------------- direction preference */
   aheadBias: 0.65, // probability a candidate is placed ahead of the player
   aheadConeRad: 1.2, // half-angle of the "ahead" cone (±~69°)
 
   /* ------------------------------------------------------- spawn safety */
-  visibilityMarginPx: 64, // spawn must be this far outside the viewport rect
+  visibilityMarginPx: 280, // spawn must be this far outside the viewport rect
   occupiedRadiusPx: 52, // no vehicle centre within this of the spawn point
   corridorHalfWidthPx: 26, // lateral band for ahead/behind gap checks
   aheadGapPx: 96, // keep this clear ahead of the spawn point

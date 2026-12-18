@@ -53,10 +53,10 @@ export class AirTrafficManager {
     const centre = camera
       ? { x: camera.x, y: camera.y }
       : { x: (world.width * ts) / 2, y: (world.height * ts) / 2 };
-    // Spawn inside (or just past) the viewport edge so aircraft are a
-    // regular part of the skyline instead of distant specks.
-    const spreadX = camera ? (camera.width / camera.zoom) * 0.5 : world.width * ts * 0.3;
-    const spreadY = camera ? (camera.height / camera.zoom) * 0.5 : world.height * ts * 0.3;
+    // Spawn just beyond the viewport edge so aircraft fly into the skyline
+    // instead of popping in on screen (very noticeable at nitro speeds).
+    const spreadX = camera ? (camera.width / camera.zoom) * 0.62 : world.width * ts * 0.3;
+    const spreadY = camera ? (camera.height / camera.zoom) * 0.62 : world.height * ts * 0.3;
 
     for (let attempt = 0; attempt < 24; attempt++) {
       const x = centre.x + (Math.random() * 2 - 1) * spreadX;
