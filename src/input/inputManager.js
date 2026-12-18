@@ -132,9 +132,9 @@ export class InputManager {
     });
   }
 
-  // Random car spawn cheat: type 'randcar' to spawn a random vehicle near the player
-  checkRandomCarCheat() {
-    return this.matchCheat('randcar');
+  // Highway spawn cheat: type 'highway' to spawn a random vehicle on the highway near the player
+  checkHighwayCheat() {
+    return this.matchCheat('highway');
   }
 
   _onKeyUp(event) {

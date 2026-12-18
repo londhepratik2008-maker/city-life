@@ -613,8 +613,8 @@ export class Game {
           this._gainXp(10, `STASH FOUND +$${stash.reward}`);
         }
       }
-      // Cheat: type 'randcar' to spawn a random vehicle near the player
-      if (this.input.checkRandomCarCheat()) {
+      // Highway spawn cheat: type 'highway' to spawn a vehicle on the highway near the player
+      if (this.input.checkHighwayCheat()) {
         this.traffic.randomRoadSpawn();
         this.input._typed = ''; // Consume the cheat code
       }
