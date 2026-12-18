@@ -1,0 +1,15 @@
+{
+  "name": "city-life",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CITY LIFE - a top-down open-world city game in vanilla JavaScript and Canvas 2D, with a Gemini-powered AI NPC backend (see docs/AI-NPC-SYSTEM.md).",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server/server.mjs",
+    "dev": "node --watch server/server.mjs",
+    "test": "node tests/run-all-tests.mjs"
+  }
+}

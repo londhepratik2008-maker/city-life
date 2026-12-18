@@ -7,5 +7,6 @@ desktop.ini
 # Logs & dependencies (none today, keep the repo clean going forward)
 *.log
 node_modules/
+.env
 .vscode/
 .idea/
