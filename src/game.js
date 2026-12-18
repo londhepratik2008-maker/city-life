@@ -678,6 +678,8 @@ export class Game {
         buses: this.buses ? this.buses.vehicles : [],
         trains: this.rail ? this.rail.trains.map((t) => ({ x: this.rail.centreOf(t), y: t.y })) : [],
       },
+      // Phase A1: gold minimap markers for the five named main NPCs.
+      mainNpcs: this.pedestrians ? this.pedestrians.mainNpcMarkers() : null,
     });
 
     // Development overlay (F3): spawn radii + population diagnostics.

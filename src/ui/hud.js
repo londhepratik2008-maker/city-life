@@ -105,7 +105,7 @@ export class HUD {
     this._updateLocation(world.locationAtPixel(world.spawn.x, world.spawn.y), true);
   }
 
-  update(dt, { player, camera, fps, showFps, wanted = null, economy = null, mission = null, missionMarker = null, policeVehicles = [], airVehicles = [], race = null, progression = null, score = null, transit = null }) {
+  update(dt, { player, camera, fps, showFps, wanted = null, economy = null, mission = null, missionMarker = null, policeVehicles = [], airVehicles = [], race = null, progression = null, score = null, transit = null, mainNpcs = null }) {
     this.time += dt;
 
     this._updateLocation(
@@ -121,7 +121,7 @@ export class HUD {
     this._updateLevel(progression, score);
     this._updateMission(mission);
     this._updateRace(race);
-    this._updateMinimap(player, camera, dt, missionMarker, policeVehicles, airVehicles, transit);
+    this._updateMinimap(player, camera, dt, missionMarker, policeVehicles, airVehicles, transit, mainNpcs);
 
     this.bannerTimer = Math.max(0, this.bannerTimer - dt);
     if (this.bannerTimer === 0 && this.banner.classList.contains('visible')) {
@@ -315,7 +315,7 @@ export class HUD {
     if (this.raceBest) this.raceBest.textContent = `BEST ${formatLapTime(race.bestLapMs)}`;
   }
 
-  _updateMinimap(player, camera, dt, missionMarker = null, policeVehicles = [], airVehicles = [], transit = null) {
+  _updateMinimap(player, camera, dt, missionMarker = null, policeVehicles = [], airVehicles = [], transit = null, mainNpcs = null) {
     if (!this.mmCtx) return;
     const ctx = this.mmCtx;
     const ts = this.world.tileSize;
@@ -388,6 +388,19 @@ export class HUD {
       ctx.stroke();
       ctx.fillStyle = markerColor;
       ctx.fillRect(mx - 1, my - 1, 2, 2);
+    }
+
+    // Phase A1: named main-NPC markers (steady gold squares, pulsing).
+    if (mainNpcs) {
+      const mr = 1.6 + Math.sin(this.time * 4) * 0.5;
+      ctx.fillStyle = '#ffd64a';
+      ctx.strokeStyle = 'rgba(20,22,26,0.8)';
+      ctx.lineWidth = 0.6;
+      for (const n of mainNpcs) {
+        const nx = n.x / ts, ny = n.y / ts;
+        ctx.fillRect(nx - mr, ny - mr, mr * 2, mr * 2);
+        ctx.strokeRect(nx - mr, ny - mr, mr * 2, mr * 2);
+      }
     }
 
     // Police blips (flashing red/blue).

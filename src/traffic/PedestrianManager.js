@@ -5,6 +5,7 @@ import {
   PERSONALITY_NAMES, activityFor, pedDensityFactor, getAmbientLine,
   npcSpriteKey,
 } from '../npcs/NpcCatalog.js';
+import { MAIN_NPCS, resolveHomeSpot, profileTraits } from '../ai/npcProfiles.js';
 
 /**
  * PedestrianManager — sidewalk NPC population (Phase 5 core, Phase 6
@@ -83,6 +84,9 @@ export class PedestrianManager {
     this._pool = [];
     this.stats = { spawned: 0, recycled: 0, crossings: 0, conversations: 0, reactions: 0 };
     this.desiredCount = max;
+    // Phase A1: the five named main NPCs exist from boot at their home
+    // spots (never recycled off-screen; see ensureMainNpcs).
+    this.ensureMainNpcs();
   }
 
   get vehicles() {
@@ -142,6 +146,10 @@ export class PedestrianManager {
       memory: null,
       // Classic Expansion passenger flag (taxi/bus): exempt from recycling.
       isPassenger: false, _rideVehicle: null,
+      // Phase A1: named main NPC (Maya/Arjun/Sofia/Tomas/Diego). Fixed
+      // home area, never recycled, handled by the AI panel flow (A3+)
+      // instead of the generic ambient-conversation block.
+      isMainNpc: false, npcId: null, mainProfile: null, aiMood: null, aiEmote: null,
       // Blocked-vehicle avoidance (Phase 6).
       _blockedStallT: 0,
       _blockedVehicle: null,
@@ -181,6 +189,11 @@ export class PedestrianManager {
     ped.line = null;
     ped.isPassenger = false;
     ped._rideVehicle = null;
+    ped.isMainNpc = false;
+    ped.npcId = null;
+    ped.mainProfile = null;
+    ped.aiMood = null;
+    ped.aiEmote = null;
     ped.walkCycle = Math.random() * 40;
     ped.age = 0;
     ped.talkCooldown = Math.random() * 6;
@@ -467,6 +480,88 @@ export class PedestrianManager {
     return false;
   }
 
+  /* ------------------------------------------------- Phase A1 main NPCs --- */
+
+  /** Deterministic expanding-ring search for a genuinely walkable tile. */
+  _walkableRing(tx, ty, maxR = 12) {
+    for (let r = 0; r <= maxR; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          if (this._walkable(tx + dx, ty + dy)) return { tx: tx + dx, ty: ty + dy };
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Spawn one named main NPC at its resolved home spot (hospital
+   * entrance, garage forecourt, …). Home/work anchors stay local so the
+   * existing activityFor() routine keeps them in their home area.
+   */
+  _spawnMainNpc(profile) {
+    const ts = this.world.tileSize;
+    const spot = resolveHomeSpot(this.world, profile);
+    const tile = this._walkableRing(spot.tx, spot.ty, 14)
+      || this._walkableRing(Math.floor(this.world.width / 2), Math.floor(this.world.height / 2), 20);
+    if (!tile) return false;
+    const ped = this._acquire();
+    ped.tx = tile.tx;
+    ped.ty = tile.ty;
+    ped.prevTx = -1;
+    ped.prevTy = -1;
+    ped.x = (tile.tx + 0.5) * ts;
+    ped.y = (tile.ty + 0.5) * ts;
+    ped.speed = 32;
+    ped.variant = Math.floor(Math.random() * 100000);
+    ped.angle = Math.random() * Math.PI * 2;
+    this._resetIdentity(ped, tile.tx, tile.ty);
+    // Identity override: the named main NPC for this appearance sheet.
+    ped.appearance = profile.appearance;
+    ped.spriteKey = npcSpriteKey(profile.appearance);
+    ped._img = null;
+    ped._imgKey = null;
+    ped.name = profile.name;
+    ped.role = NPC_ROLES[profile.appearance % NPC_ROLES.length];
+    ped.personality = profile.personality;
+    const traits = profileTraits(profile);
+    ped.friendliness = traits.friendliness;
+    ped.caution = traits.caution;
+    ped.boldness = traits.boldness;
+    ped.isMainNpc = true;
+    ped.npcId = profile.id;
+    ped.mainProfile = profile;
+    ped.aiMood = null;
+    ped.aiEmote = null;
+    ped.memory.homeTile = { tx: tile.tx, ty: tile.ty };
+    ped.memory.workTile = this._walkableRing(tile.tx, tile.ty, 10) || { tx: tile.tx, ty: tile.ty };
+    ped.memory.homeLabel = spot.label;
+    this._setState(ped, NpcState.WALKING);
+    this.active.push(ped);
+    this.stats.spawned++;
+    return true;
+  }
+
+  /** Ensure every named main NPC exists exactly once. Idempotent. */
+  ensureMainNpcs() {
+    for (const profile of MAIN_NPCS) {
+      if (!this.active.some((p) => p.isMainNpc && p.npcId === profile.id)) {
+        this._spawnMainNpc(profile);
+      }
+    }
+  }
+
+  /** Active main-NPC pedestrians (AI panel / proximity / minimap). */
+  mainNpcs() {
+    return this.active.filter((p) => p.isMainNpc);
+  }
+
+  /** Minimap markers for the mains: [{ npcId, name, x, y }]. */
+  mainNpcMarkers() {
+    return this.mainNpcs().map((p) => ({ npcId: p.npcId, name: p.name, x: p.x, y: p.y }));
+  }
+
   /* ------------------------------------------------- Classic Expansion passengers --- */
 
   /** Spawn a waiting passenger at the walkable tile nearest (x,y). Returns ped or null. */
@@ -546,6 +641,7 @@ export class PedestrianManager {
    */
   update(dt, centre, vehicles = [], context = {}) {
     if (!centre) return this.active;
+    this.ensureMainNpcs(); // Phase A1: mains are permanent residents
     const hour = Number.isFinite(context.hour) ? context.hour : 12;
     // District + time-of-day shaped population target.
     const ts0 = this.world.tileSize;
@@ -581,11 +677,16 @@ export class PedestrianManager {
       const dcx = ped.x - centre.x;
       const dcy = ped.y - centre.y;
       const distToPlayer2 = dcx * dcx + dcy * dcy;
-      if (distToPlayer2 > 1150 * 1150 && !ped.isPassenger) {
+      if (distToPlayer2 > 1150 * 1150 && !ped.isPassenger && !ped.isMainNpc) {
         this.active.splice(i, 1);
         this._release(ped);
         continue;
       }
+      // Phase A1: mains are permanent residents of their home area. Far
+      // from the player they simply hold position (no per-frame work,
+      // no roaming the whole city); near the player they run the full
+      // routine behaviour below.
+      if (ped.isMainNpc && distToPlayer2 > 1150 * 1150) continue;
       if (distToPlayer2 < 170 * 170) ped.memory.sawPlayerAt = ped.age;
 
       // --- perception: nearest threatening vehicle + fresh wrecks ----
@@ -643,7 +744,7 @@ export class PedestrianManager {
       const playerOnFoot = !!context.playerOnFoot;
       const playerIdle = playerOnFoot || (context.playerSpeed ?? 999) < 15;
       const talkRadius2 = (playerOnFoot ? 52 : 64) ** 2;
-      if (ped.state !== NpcState.TALKING && ped.state !== NpcState.CROSSING &&
+      if (!ped.isMainNpc && ped.state !== NpcState.TALKING && ped.state !== NpcState.CROSSING &&
           ped.state !== NpcState.REACTING && ped.talkCooldown <= 0 &&
           ped.friendliness > 0.45 && playerIdle &&
           distToPlayer2 < talkRadius2 && Math.random() < dt * 0.5) {

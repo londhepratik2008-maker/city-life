@@ -615,7 +615,12 @@ export class Renderer {
         else this._drawPlayerCar(ctx, player, offsetX, offsetY);
       }
       else if (entry.traffic) this._drawTraffic(ctx, entry.vehicle, offsetX, offsetY);
-      else if (entry.ped) this._drawPedestrian(ctx, entry.ped, offsetX, offsetY);
+      else if (entry.ped) {
+        // Phase A1: main NPCs get a head icon when the player is close.
+        const ped = entry.ped;
+        const nearPlayer = ped.isMainNpc && player && Math.hypot(ped.x - player.x, ped.y - player.y) < 192;
+        this._drawPedestrian(ctx, ped, offsetX, offsetY, nearPlayer);
+      }
       else this._drawProp(ctx, entry.prop, offsetX, offsetY);
     }
   }
@@ -626,7 +631,7 @@ export class Renderer {
    * fallback when a sprite is unavailable. Talking NPCs get a speech
    * bubble with their ambient line.
    */
-  _drawPedestrian(ctx, ped, offsetX, offsetY) {
+  _drawPedestrian(ctx, ped, offsetX, offsetY, nearPlayer = false) {
     const x = Math.round(ped.x - offsetX);
     const y = Math.round(ped.y - offsetY);
     // Cache the sprite lookup on the ped (stable across its lifetime).
@@ -663,6 +668,7 @@ export class Renderer {
         x - 15, Math.round(y - 31 + bob), 30, 40,
       );
       if (ped.state === 'talking' && ped.line) this._drawSpeechBubble(ctx, ped.line, x, y - 38);
+      else if (nearPlayer) this._drawMainNpcMarker(ctx, x, y - 40);
       return;
     }
     const SHIRTS = ['#c8402e', '#2f6fb2', '#3f9e4d', '#e0a100', '#7a4fa3', '#2a8f83', '#e8e3d8', '#333a45'];
@@ -695,6 +701,30 @@ export class Renderer {
     ctx.fill();
     ctx.restore();
     if (ped.state === 'talking' && ped.line) this._drawSpeechBubble(ctx, ped.line, x, y - 16);
+    else if (nearPlayer) this._drawMainNpcMarker(ctx, x, y - 24);
+  }
+
+  /**
+   * Phase A1: small pulsing "someone to talk to" ping above a main NPC's
+   * head (speech-dot badge). Phase A4 draws the mood emote bubble here
+   * instead when the NPC has an active emote.
+   */
+  _drawMainNpcMarker(ctx, x, y) {
+    const bob = Math.sin(performance.now() / 350) * 1.5;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y + bob, 6, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 214, 74, 0.95)';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(20, 22, 26, 0.85)';
+    ctx.stroke();
+    ctx.fillStyle = '#22252b';
+    ctx.font = 'bold 8px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('!', x, y + bob + 0.5);
+    ctx.restore();
   }
 
   /** Small white speech bubble for NPC ambient lines (Phase 6). */

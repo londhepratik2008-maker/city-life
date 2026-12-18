@@ -13,7 +13,7 @@ then approval before the next phase.
 | Phase | What | State |
 |---|---|---|
 | A0 | Backend + Gemini proxy (`server/`), `.env.example`, mock mode | ✅ done |
-| A1 | NPC profiles + placement (`src/ai/npcProfiles.js`, fixed homes, proximity) | ⏳ pending |
+| A1 | NPC profiles + placement (`src/ai/npcProfiles.js`, fixed homes, proximity) | ✅ done |
 | A2 | Context, memory, persistence (save version bump + migration) | ⏳ pending |
 | A3 | Reaction-first flow + glass panel (`src/ui/npcPanel.js`, `[G]` key) | ⏳ pending |
 | A4 | Mood/emotion simulation (`src/ai/moodSystem.js`) | ⏳ pending |
@@ -42,8 +42,17 @@ GET /            ─────────────────►  serves 
   It is never sent to the browser and never appears in the standalone HTML.
 - `CITY-LIFE-standalone.html` has no server: from Phase A3 the client
   detects the missing `/api/health` and runs in fallback mode (local
-  lines) with a small note in the panel. The game code is unchanged in A0,
-  so the standalone build is untouched by this phase.
+  lines) with a small note in the panel. The game code was unchanged in A0,
+  so the standalone build (a snapshot from the baseline) is untouched
+  until it is rebuilt in A6 — rebuild with `tools/build-single-html.mjs`.
+- **Phase A1 placement:** the five mains spawn at boot at resolved home
+  spots (Maya at a hospital entrance, Tomas at a garage, Arjun at a food
+  market, Sofia on the beach boardwalk, Diego at a police station),
+  keep local home/work anchors for the existing `activityFor()` routine,
+  are never recycled off-screen, get a pulsing head icon within ~6 tiles
+  (`renderer.js`) and steady gold minimap markers (`hud.js`), and are
+  found by `src/ai/npcProximity.js` (≤3 tiles on foot, or ≤3 tiles at
+  ≤160 px/s in a vehicle).
 - Every AI failure returns a clear error code (below) so the client can
   fall back to the existing local lines (`getAmbientLine` / `AMBIENT_LINES`
   in `src/npcs/NpcCatalog.js`). The game must never freeze on the AI:
