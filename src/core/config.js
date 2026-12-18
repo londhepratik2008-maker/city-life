@@ -32,6 +32,9 @@ export const CONFIG = {
     engine: {
       acceleration: 440, // light, eager throttle
       maxSpeed: 410,
+      // Player top speed cap: 100 km/h on the speedometer (HUD converts
+      // px/s -> km/h with SPEED_FACTOR 0.31, so 100 / 0.31 ~= 322.6 px/s).
+      hardMaxSpeed: 323,
       reverseAcceleration: 270,
       reverseMaxSpeed: 150,
       torqueFalloff: 0.38, // 0 = flat torque, 1 = heavy high-speed falloff

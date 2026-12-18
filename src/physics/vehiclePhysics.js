@@ -152,7 +152,10 @@ export class VehiclePhysics {
 
     // --- engine / brakes -------------------------------------------------
     const boost = controls.boost || 0;
-    const effMaxSpeed = cfg.engine.maxSpeed + boost * (cfg.engine.boostMaxSpeed || 0);
+    const effMaxSpeed = Math.min(
+      cfg.engine.maxSpeed + boost * (cfg.engine.boostMaxSpeed || 0),
+      cfg.engine.hardMaxSpeed ?? Infinity, // player speed cap (100 km/h)
+    );
     let forward = forwardBefore;
     let engine = 0;
     if (controls.throttle) {

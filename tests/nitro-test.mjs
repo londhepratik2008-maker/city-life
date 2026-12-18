@@ -28,14 +28,14 @@ const drive = (seconds) => {
   return maxSpeed;
 };
 
-// A: accelerate only — normal top speed (~410 soft cap).
+// A: accelerate only — normal top speed capped at 100 km/h (~323 px/s).
 startRun();
 held.clear(); held.add('accelerate');
 const topNormal = drive(4);
-check('normal top speed', topNormal > 350 && topNormal < 440, `top=${Math.round(topNormal)}`);
+check('normal top speed respects the 100 km/h cap', topNormal > 280 && topNormal <= 340, `top=${Math.round(topNormal)}`);
 check('meter full & inactive without Shift', car.nitroAmount >= 99 && !car.nitroActive, `amount=${car.nitroAmount.toFixed(0)}`);
 
-// B: Shift + accelerate — boost engages, drains, higher top speed.
+// B: Shift + accelerate — boost engages, drains, never exceeds the cap.
 startRun();
 held.clear(); held.add('accelerate'); held.add('nitro');
 let sawActive = false, minAmount = 100;
@@ -48,7 +48,7 @@ for (let i = 0; i < 240; i++) { // 4s: drains 100 at 34/s in ~2.9s
 }
 check('nitro engages with Shift+accelerate', sawActive);
 check('nitro drains to empty', minAmount <= 0.01 && car.nitroAmount < 15, `min=${minAmount.toFixed(1)} end=${car.nitroAmount.toFixed(1)}`);
-check('boosted top speed exceeds normal cap', topBoost > 480, `top=${Math.round(topBoost)} vs normal ${Math.round(topNormal)}`);
+check('boosted top speed also respects the cap', topBoost <= 340, `top=${Math.round(topBoost)} vs normal ${Math.round(topNormal)}`);
 
 // C: release Shift — meter regens after delay (accelerate only keeps rolling).
 held.delete('nitro');
