@@ -615,11 +615,7 @@ export class Game {
       }
       // Cheat: type 'randcar' to spawn a random vehicle near the player
       if (this.input.checkRandomCarCheat()) {
-        const nearPlayer = this.world.locationAtPixel(focal.x, focal.y);
-        const spawnX = (nearPlayer?.x ?? focal.x) + (Math.random() > 0.5 ? 20 : -20);
-        const spawnY = (nearPlayer?.y ?? focal.y) + (Math.random() > 0.5 ? 20 : -20);
-        const vehicleClass = Math.random() > 0.5 ? 'car' : 'motorcycle';
-        this.traffic.spawnVehicle({ x: spawnX, y: spawnY, vehicleType: vehicleClass });
+        this.traffic.randomRoadSpawn();
         this.input._typed = ''; // Consume the cheat code
       }
       this.traffic.wantedLevel = this.wanted.level;
