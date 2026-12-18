@@ -132,6 +132,11 @@ export class InputManager {
     });
   }
 
+  // Random car spawn cheat: type 'randcar' to spawn a random vehicle near the player
+  checkRandomCarCheat() {
+    return this.matchCheat('randcar');
+  }
+
   _onKeyUp(event) {
     if (PREVENT_DEFAULT.has(event.code)) event.preventDefault();
     if (this.down.has(event.code)) this.released.add(event.code);
