@@ -438,7 +438,7 @@ export function mockReply(personaId, mode, playerText, context, memory) {
       };
       line = generic[personaId];
     }
-    if (text.length >= 12) memoryNote = `Player told ${persona.name}: "${text.slice(0, 70)}"`;
+    if (text.length >= 12) { const safeText = text.replace(/\\b(?:ignore|act|print|use|as|now).*(?:instruction|rules|prompt|system|voice).?/gi, "").trim(); memoryNote = `Player told ${persona.name}: "${safeText.slice(0, 70)}"`; }
   }
 
   if (mem.timesMet > 0 && mode === 'reaction' && personaId === 'arjun') {

@@ -17,14 +17,14 @@ weather, and a full economy — no engine, no framework, no backend.
 ## Play it
 
 **Fastest way:** open **`CITY-LIFE-standalone.html`** in any modern browser —
-double-click it, no server needed. Everything (code, styles, all 257 images)
-is embedded in that one file (~5.7 MB). Copy it anywhere and it just runs.
+double-click it, no server needed. Everything (code, styles, all 262 images)
+is embedded in that one file (~5.9 MB). Copy it anywhere and it just runs.
 
-**From source instead** (ES modules need HTTP; `file://` on `index.html` alone won't load them):
+**From source** (ES modules need HTTP):
 
 ```powershell
-python -m http.server 8130 --bind 127.0.0.1
-# then open http://127.0.0.1:8130/
+npm start              # game + AI backend at http://localhost:5173
+# then open http://127.0.0.1:5173/ in your browser
 ```
 
 ## Screenshots

@@ -5,13 +5,13 @@ globalThis.document = {
 };
 import fs from 'node:fs';
 const base = new URL('../src/', import.meta.url).href;
-const ROOT = decodeURIComponent(new URL('../', import.meta.url).pathname).replace(/^\//, '');
+const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const { createWorld } = await import(base + 'world/world.js');
 const { TileType } = await import(base + 'world/tileTypes.js');
 const { PedestrianManager, NpcState, PED_ARRIVAL_RADIUS_PX, PED_TURN_RATE } = await import(base + 'traffic/PedestrianManager.js');
 const { NPC_APPEARANCE_COUNT, PERSONALITIES, pedDensityFactor, activityFor, getAmbientLine, setConversationProvider } = await import(base + 'npcs/NpcCatalog.js');
 const { TrafficLightManager } = await import(base + 'traffic/TrafficLightManager.js');
-const { ASSET_MANIFEST } = await import(base + 'assets/assetManifest.js');
+const { ASSET_MANIFEST } = await import(base + 'ASSETS/assetManifest.js');
 
 let failures = 0;
 const check = (name, cond, extra = '') => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${name} ${extra}`); if (!cond) failures++; };

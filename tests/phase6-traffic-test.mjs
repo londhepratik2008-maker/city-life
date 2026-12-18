@@ -12,7 +12,7 @@ globalThis.document = {
 
 import fs from 'node:fs';
 
-const ROOT = decodeURIComponent(new URL('../', import.meta.url).pathname).replace(/^\//, '');
+const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const base = new URL('../src/', import.meta.url).href;
 const { createWorld } = await import(base + 'world/world.js');
 const { TileType } = await import(base + 'world/tileTypes.js');
@@ -37,7 +37,7 @@ check('air catalog has 16 models', AIR_TYPE_COUNT === 16, `got ${AIR_TYPE_COUNT}
 
 let missingSprites = 0;
 for (const t of [...Object.values(GROUND_TYPES), ...Object.values(AIR_TYPES)]) {
-  const file = ROOT + 'assets/sprites/vehicles/' + t.id + '.png';
+  const file = ROOT + 'ASSETS/sprites/vehicles/' + t.id + '.png';
   if (!fs.existsSync(file)) { missingSprites++; console.log('  missing', file); }
 }
 check('all 56 vehicle sprites exist', missingSprites === 0, `${missingSprites} missing`);
