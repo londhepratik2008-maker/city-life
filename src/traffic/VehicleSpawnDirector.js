@@ -11,6 +11,7 @@ import { SpawnPointManager } from './SpawnPointManager.js';
 import { SpawnValidator } from './SpawnValidator.js';
 import { VehicleCleanupManager } from './VehicleCleanupManager.js';
 import { DistrictDensityManager } from './DistrictDensityManager.js';
+import { HEADING_VEC, LEFT_VEC, LANE_OFFSET, HEADING_ANGLES } from './trafficVehicle.js';
 
 /**
  * VehicleSpawnDirector — controls the complete civilian vehicle population.
@@ -56,6 +57,73 @@ export class VehicleSpawnDirector {
 
   civilianCount() {
     return this.population.count(VEHICLE_CATEGORIES.CIVILIAN);
+  }
+
+  /**
+   * Cheat/debug: force-spawn a civilian vehicle on the nearest road lane to
+   * the player, bypassing the viewport rejection (the player is by definition
+   * on screen, so the normal validator can never approve a spot near them).
+   * Scans outward ring by ring and places at the first usable lane.
+   * Returns the placed vehicle, or null when there is no road within reach.
+   */
+  cheatSpawnNear(player) {
+    if (!player || !Number.isFinite(player.x) || !Number.isFinite(player.y)) return null;
+    const w = this.world;
+    const ts = w.tileSize;
+    const ptx = Math.floor(player.x / ts);
+    const pty = Math.floor(player.y / ts);
+    for (let ring = 1; ring <= 25; ring++) {
+      for (let dy = -ring; dy <= ring; dy++) {
+        for (let dx = -ring; dx <= ring; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== ring) continue;
+          const tx = ptx + dx;
+          const ty = pty + dy;
+          if (tx < 1 || ty < 1 || tx >= w.width - 1 || ty >= w.height - 1) continue;
+          if (!this.validator._isRoad(tx, ty)) continue;
+          const placed = this._tryPlaceAt(tx, ty, player);
+          if (placed) return placed;
+        }
+      }
+    }
+    return null;
+  }
+
+  _tryPlaceAt(tx, ty, player) {
+    const w = this.world;
+    const ts = w.tileSize;
+    // Best heading: road exit, clear of solids, prefer a non-intersection
+    // lane, then the one closest to the player.
+    let best = null;
+    for (let hi = 0; hi < 4; hi++) {
+      const v = HEADING_VEC[hi];
+      if (!this.validator._isRoad(tx + v.x, ty + v.y)) continue;
+      const lane = this.validator.laneTileFor(tx, ty, hi);
+      const x = (lane.x + 0.5) * ts + LEFT_VEC[hi].x * LANE_OFFSET;
+      const y = (lane.y + 0.5) * ts + LEFT_VEC[hi].y * LANE_OFFSET;
+      if (w.isSolidAtPixel(x, y)) continue;
+      const inJunction = this.validator._insideIntersection(lane.x, lane.y);
+      const d = Math.hypot(x - player.x, y - player.y);
+      const score = d + (inJunction ? 1e6 : 0);
+      if (!best || score < best.score) best = { hi, lane, x, y, score };
+    }
+    if (!best) return null;
+    const type = pickGroundType();
+    if (!type) return null;
+    const cruise = Math.round(type.maxSpeed * 0.5);
+    const vehicle = this.spawnManager.reserve();
+    this.population.register(vehicle, { category: VEHICLE_CATEGORIES.CIVILIAN, state: LIFECYCLE.REGISTERED });
+    this.spawnManager.place(vehicle, {
+      x: best.x,
+      y: best.y,
+      angle: HEADING_ANGLES[best.hi],
+      headingIndex: best.hi,
+      tx: best.lane.x,
+      ty: best.lane.y,
+    }, type, cruise);
+    this.population.setState(vehicle, LIFECYCLE.ACTIVE);
+    this.stats.spawned++;
+    if (this.onSpawn) this.onSpawn(vehicle, { x: best.x, y: best.y });
+    return vehicle;
   }
 
   civilians() {

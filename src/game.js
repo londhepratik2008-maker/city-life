@@ -615,8 +615,8 @@ export class Game {
       }
       // Highway spawn cheat: type 'highway' to spawn a vehicle on the highway near the player
       if (this.input.checkHighwayCheat()) {
-        this.traffic.randomRoadSpawn();
-        this.input._typed = ''; // Consume the cheat code
+        const spawned = this.traffic.cheatSpawnNearPlayer(focal);
+        this.hud?.showToast(spawned ? 'CHEAT: VEHICLE SPAWNED' : 'CHEAT: NO ROAD NEARBY', 1.8);
       }
       this.traffic.wantedLevel = this.wanted.level;
       this.traffic.update(dt, this.camera, focal);

@@ -98,6 +98,13 @@ class TrafficManager {
     return ok;
   }
 
+  /** Cheat: force-spawn a civilian vehicle on the nearest road lane to the player. */
+  cheatSpawnNearPlayer(player = this._playerRef) {
+    const vehicle = this.director.cheatSpawnNear(player);
+    this._syncStats();
+    return vehicle;
+  }
+
   /** Compat: find a validated road spot near the camera without placing. */
   randomRoadSpawn(camera = this.cameraRef) {
     const ctx = { player: this._playerRef, camera, wantedLevel: this.wantedLevel };
