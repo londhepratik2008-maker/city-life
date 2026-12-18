@@ -1,4 +1,5 @@
 import { CarFollowingModel, pickDriverProfile } from './CarFollowingModel.js';
+import { RNG } from '../core/rng.js';
 
 /**
  * TrafficVehicleAI — the driver brain attached to one civilian vehicle.
@@ -18,7 +19,8 @@ export class TrafficVehicleAI {
     this.profile = profile || pickDriverProfile();
     this.model = new CarFollowingModel(this.profile);
     this.desiredSpeed = this.model.desiredSpeed(vehicle);
-    this._perceiveTimer = Math.random() * this.profile.reactionDelay;
+    this.rng = new RNG();
+    this._perceiveTimer = this.rng.float(0, this.profile.reactionDelay);
     this._snapshot = { gap: Infinity, leaderSpeed: -1, leader: null };
     this._egoSinceSnap = 0;
     this.committed = false; // decided to proceed (yellow) / inside junction
@@ -58,7 +60,7 @@ export class TrafficVehicleAI {
     this._perceiveTimer -= dt * (env.tier === 'medium' ? 0.34 : 1);
     if (this._perceiveTimer <= 0 || !this._snapshot) {
       this._snapshot = env.perception.computeLeader(v, env.candidates || env.vehicles, env.player);
-      this._perceiveTimer = profile.reactionDelay * (0.8 + Math.random() * 0.4);
+      this._perceiveTimer = profile.reactionDelay * (0.8 + this.rng.float(0, 0.4));
       this._egoSinceSnap = 0;
     }
     this._egoSinceSnap += Math.abs(v.speed || 0) * dt;

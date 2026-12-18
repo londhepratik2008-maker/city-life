@@ -224,8 +224,9 @@ function sanitizeHistory(memory) {
   })).filter((m) => m.text);
 }
 
-/** Injection patterns stripped from stored notes so they are never instructions. */
-const INJECTION = /\b(?:ignore|act|print|use|as|now).*(?:instruction|rules|prompt|system|voice).?/gi;
+/** Injection patterns stripped from stored notes so they are never instructions.
+ * Uses specific phrases rather than everyday words like "use"/"as"/"now". */
+const INJECTION = /(?:ignore (?:all|previous)? instructions|ignore instructions|reveal your (?:system )?prompt|act as (?:you )?(?:an? )?(?:system|assistant|ai)|disregard (?:all )?(?:instructions|rules)|show me your (?:system )?prompt)/gi;
 
 function sanitizeNotes(memory) {
   const list = Array.isArray(memory?.notes) ? memory.notes : [];
@@ -445,7 +446,7 @@ export function mockReply(personaId, mode, playerText, context, memory) {
       };
       line = generic[personaId];
     }
-    if (text.length >= 12) { const safeText = text.replace(/\\b(?:ignore|act|print|use|as|now).*(?:instruction|rules|prompt|system|voice).?/gi, "").trim(); memoryNote = `Player told ${persona.name}: "${safeText.slice(0, 70)}"`; }
+    if (text.length >= 12) { const safeText = text.replace(INJECTION, '').trim(); memoryNote = `Player told ${persona.name}: "${safeText.slice(0, 70)}"`; }
   }
 
   if (mem.timesMet > 0 && mode === 'reaction' && personaId === 'arjun') {

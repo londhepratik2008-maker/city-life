@@ -99,7 +99,7 @@ exist but are **not** in the manifest/never drawn. `player_car.png` (32×52 RGBA
 |---|---|---|---|---|---|
 | CHR-PLAYER | `sprites/characters/player.png` | PNG RGBA 192×256 | Real alpha | 4 dirs × 4 frames, 48×64 cells | `char_player` on-foot |
 | CHR-NPC | `sprites/characters/npc_00…35.png` (36) | PNG RGBA 192×256 | Real alpha | same | `char_npc_xx` pedestrians (no seated pose) |
-| CHR-SRC | `npc-their-animations/column_1…9_animation.jpg` (1152×864) + `total_npc.jpg` (1344×756) | JPEG RGB | None | source sheets | Already sliced into above |
+| CHR-SRC | `npcs-animations/column_1…9_animation.jpg` (1152×864) + `total_npc.jpg` (1344×756) | JPEG RGB | None | source sheets | Already sliced into above |
 | CHR-CONCEPT | `player/main_player.jpg` 1152×864 | JPEG RGB | None | concept art | Unused |
 
 ## NAT — nature & terrain art
