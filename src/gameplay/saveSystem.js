@@ -2,7 +2,7 @@
  * SaveSystem (Phase 14) — versioned multi-slot persistence.
  *
  * Storage layout (localStorage):
- *   citylife-save-slot-<n>      primary slot envelope (v2)
+ *   citylife-save-slot-<n>      primary slot envelope (v3; AI NPC memory in data.npcAi)
  *   citylife-save-slot-<n>.bak  previous good envelope (rotation backup)
  *   citylife-save-v1            legacy Phase 5-13 single save (migrated)
  *   citylife-settings           player settings (volumes, keys, toggles)
@@ -16,8 +16,9 @@
  * snapshots are also archived to IndexedDB when available
  * (saveDatabase.js) — localStorage stays the fast boot source.
  */
+import { sanitizeNpcAiData } from '../ai/npcMemory.js';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3; // v3: + data.npcAi (AI NPC memory, Phase A2; v1/v2 migrate)
 export const SAVE_SLOTS = [1, 2, 3];
 const LEGACY_KEY = 'citylife-save-v1';
 const SETTINGS_KEY = 'citylife-settings';
@@ -90,6 +91,13 @@ export function validateSaveData(data) {
   if (out.bestLapMs != null && !(Number.isFinite(out.bestLapMs) && out.bestLapMs > 0)) {
     issues.push('bestLapMs dropped'); out.bestLapMs = null;
   }
+  // Phase A2: AI NPC memory (always present in v3; older saves migrate
+  // to an empty memory blob here, so loading an old save never breaks).
+  const cleanNpcAi = sanitizeNpcAiData(out.npcAi);
+  if (out.npcAi !== undefined && JSON.stringify(out.npcAi) !== JSON.stringify(cleanNpcAi)) {
+    issues.push('npcAi repaired');
+  }
+  out.npcAi = cleanNpcAi;
   return { data: out, issues };
 }
 

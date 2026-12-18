@@ -14,7 +14,7 @@ then approval before the next phase.
 |---|---|---|
 | A0 | Backend + Gemini proxy (`server/`), `.env.example`, mock mode | ✅ done |
 | A1 | NPC profiles + placement (`src/ai/npcProfiles.js`, fixed homes, proximity) | ✅ done |
-| A2 | Context, memory, persistence (save version bump + migration) | ⏳ pending |
+| A2 | Context, memory, persistence (save version bump + migration) | ✅ done |
 | A3 | Reaction-first flow + glass panel (`src/ui/npcPanel.js`, `[G]` key) | ⏳ pending |
 | A4 | Mood/emotion simulation (`src/ai/moodSystem.js`) | ⏳ pending |
 | A5 | Voice input/output (`src/ai/voice.js`) | ⏳ pending |
@@ -53,6 +53,15 @@ GET /            ─────────────────►  serves 
   (`renderer.js`) and steady gold minimap markers (`hud.js`), and are
   found by `src/ai/npcProximity.js` (≤3 tiles on foot, or ≤3 tiles at
   ≤160 px/s in a vehicle).
+- **Phase A2 memory/context/save:** `src/ai/npcMemory.js` holds per-NPC
+  trust (0–100), mood, times met, last-seen, last 6 messages, ≤8 notes
+  and a compacted summary; `src/ai/contextBuilder.js` shapes the small
+  request context and logs notable events (crash, fine paid, wanted
+  rise, rain start — wired in `game.js`). Slot saves are now **v3**
+  (`data.npcAi`); v2 slot envelopes and legacy v1 saves migrate to an
+  empty memory blob and still load (tested). Every 12 turns the service
+  may spend one extra `mode:"compact"` call (server-side, mock or live)
+  to fold notes into the summary.
 - Every AI failure returns a clear error code (below) so the client can
   fall back to the existing local lines (`getAmbientLine` / `AMBIENT_LINES`
   in `src/npcs/NpcCatalog.js`). The game must never freeze on the AI:

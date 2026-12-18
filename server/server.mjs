@@ -460,9 +460,11 @@ export function mockReply(personaId, mode, playerText, context, memory) {
 
 async function callGeminiOnce(config, persona, payload) {
   const fetchFn = config.geminiFetch || globalThis.fetch;
+  const isCompact = payload.mode === 'compact';
+  const compactPrompts = isCompact ? buildCompactPrompts(persona, payload.memory) : null;
   const body = {
-    systemInstruction: { parts: [{ text: buildSystemInstruction(persona, payload.memory) }] },
-    contents: [{ role: 'user', parts: [{ text: buildUserPrompt(payload) }] }],
+    systemInstruction: { parts: [{ text: isCompact ? compactPrompts.system : buildSystemInstruction(persona, payload.memory) }] },
+    contents: [{ role: 'user', parts: [{ text: isCompact ? compactPrompts.user : buildUserPrompt(payload) }] }],
     generationConfig: {
       responseMimeType: 'application/json',
       responseSchema: RESPONSE_SCHEMA,
@@ -502,11 +504,50 @@ async function callGeminiOnce(config, persona, payload) {
   try { parsed = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch {
     throw new NpcAiError('invalid_ai_response', 502, 'Gemini reply was not valid JSON.');
   }
-  const reply = validateNpcReply(parsed, persona);
+  const reply = isCompact ? validateCompactReply(parsed, persona) : validateNpcReply(parsed, persona);
   if (!reply) {
     throw new NpcAiError('invalid_ai_response', 502, 'Gemini reply failed validation.');
   }
   return reply;
+}
+
+/** Compact-mode reply validation: a 2-3 sentence summary, not a 1-2 line chat reply. */
+export function validateCompactReply(raw, persona) {
+  if (!raw || typeof raw !== 'object') return null;
+  const line = clampText(raw.line, 400);
+  if (!line || line.split(/\s+/).length > 60) return null;
+  if ((line.match(/[.!?]+(?=\s|$)/g) || []).length > 3) return null;
+  const baseline = MOODS.includes(persona?.baselineMood) ? persona.baselineMood : 'neutral';
+  return {
+    line,
+    mood: MOODS.includes(raw.mood) ? raw.mood : baseline,
+    emote: EMOTES.includes(raw.emote) ? raw.emote : baseline,
+    trust_delta: 0,
+    memory_note: '',
+    ends_conversation: false,
+  };
+}
+
+/** Mock compaction: deterministic extractive summary of the first notes. */
+export function mockCompactReply(personaId, memory) {
+  const mem = sanitizeMemory(memory);
+  const parts = mem.notes.slice(0, 3).filter(Boolean);
+  const line = parts.length
+    ? parts.join(' ').replace(/\s+/g, ' ').trim().slice(0, 300)
+    : `Nothing much to remember about the player yet.`;
+  return validateCompactReply({ line, mood: mem.mood || PERSONAS[personaId].baselineMood }, PERSONAS[personaId]);
+}
+
+function buildCompactPrompts(persona, memory) {
+  const mem = sanitizeMemory(memory);
+  return {
+    system: [
+      `You maintain short memory notes for ${persona.name} in the CITY LIFE game.`,
+      'Summarize the notes below into a 2 to 3 sentence summary written in third person about the player, keeping only facts worth remembering later.',
+      'Output only the structured fields; set trust_delta to 0 and memory_note empty.',
+    ].join('\n'),
+    user: `Memory notes:\n${mem.notes.map((n) => `- ${n}`).join('\n') || '- (none)'}`,
+  };
 }
 
 /** Live call with at most one retry (never on quota exhaustion). */
@@ -574,11 +615,16 @@ async function handleNpc(req, res, config, limiter) {
     throw new NpcAiError('invalid_request', 400,
       `Unknown npcId "${String(payload.npcId)}". Known: ${Object.keys(PERSONAS).join(', ')}.`);
   }
-  const mode = payload.mode === 'reply' ? 'reply' : payload.mode === 'reaction' ? 'reaction' : null;
-  if (!mode) throw new NpcAiError('invalid_request', 400, 'mode must be "reaction" or "reply".');
+  const mode = payload.mode === 'reply' ? 'reply'
+    : payload.mode === 'reaction' ? 'reaction'
+    : payload.mode === 'compact' ? 'compact' : null;
+  if (!mode) throw new NpcAiError('invalid_request', 400, 'mode must be "reaction", "reply" or "compact".');
   const playerText = clampText(payload.playerText, MAX_PLAYER_TEXT);
   if (mode === 'reply' && !playerText) {
     throw new NpcAiError('invalid_request', 400, 'playerText is required for mode "reply".');
+  }
+  if (mode === 'compact' && sanitizeNotes(payload.memory).length === 0) {
+    throw new NpcAiError('invalid_request', 400, 'mode "compact" requires memory.notes.');
   }
 
   const verdict = limiter.check(ip);
@@ -591,7 +637,9 @@ async function handleNpc(req, res, config, limiter) {
 
   let reply; let source;
   if (config.mode === 'mock') {
-    reply = mockReply(persona.id, mode, playerText, payload.context, payload.memory);
+    reply = mode === 'compact'
+      ? mockCompactReply(persona.id, payload.memory)
+      : mockReply(persona.id, mode, playerText, payload.context, payload.memory);
     source = 'mock';
   } else {
     if (!config.apiKey) {

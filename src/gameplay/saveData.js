@@ -16,6 +16,7 @@ function defaults() {
     version: SAVE_VERSION, bestLapMs: null, muted: false,
     cash: null, playerPos: null, engineLevel: 0, tireLevel: 0, customColor: null, fuel: null, storage: [], missions: null,
     economy: null, progression: null, collectibles: null, worldEvents: null,
+    npcAi: null, // Phase A2: validated deeply by saveSystem on migration to v3 slots
   };
 }
 
@@ -48,6 +49,7 @@ export function loadSave() {
       progression: parsed.progression && typeof parsed.progression === 'object' ? parsed.progression : null,
       collectibles: parsed.collectibles && typeof parsed.collectibles === 'object' ? parsed.collectibles : null,
       worldEvents: parsed.worldEvents && typeof parsed.worldEvents === 'object' ? parsed.worldEvents : null,
+      npcAi: parsed.npcAi && typeof parsed.npcAi === 'object' ? parsed.npcAi : null,
     };
   } catch {
     return defaults();

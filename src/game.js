@@ -45,6 +45,8 @@ import { PlayerProgression } from './gameplay/progression.js';
 import { CollectibleManager } from './gameplay/collectibles.js';
 import { BusRouteManager } from './gameplay/busRoutes.js';
 import { RailManager } from './gameplay/railManager.js';
+import { NpcMemoryStore } from './ai/npcMemory.js';
+import { NpcEventLog } from './ai/contextBuilder.js';
 
 const REPAINT_COLORS = [null, '#3fa7d6', '#e8c832', '#58b368', '#b565d8', '#f2f2f2', '#222831', '#ff7a1a'];
 const REPAINT_NAMES = ['Stock', 'Blue', 'Yellow', 'Green', 'Purple', 'White', 'Black', 'Orange'];
@@ -74,6 +76,11 @@ export class Game {
     // police and aircraft (separate counters, protected pursuit vehicles).
     this.population = new VehiclePopulationManager();
     this.pedestrians = new PedestrianManager(this.world, { max: 56 }); // buffed from 42 after Phase 6.1 perf headroom
+    // Phase A2: AI NPC memory (saved per slot, save v3) + notable-events
+    // log the main NPCs react to. Session event log is not persisted.
+    this.npcMemory = new NpcMemoryStore();
+    this.npcEventLog = new NpcEventLog();
+    this._prevNpcWeatherKind = null;
     this.incidents = new IncidentManager(this.world, this.population);
     this.playerDamage = 0; // 0..100, smoke only (never disables the player)
     this.traffic = new TrafficManager(this.world, this.assets, { population: this.population });
@@ -86,7 +93,10 @@ export class Game {
     this.economy = new Economy(CONFIG.economy.startingCash);
     this.wanted = new WantedSystem();
     this.wanted.onLevelChanged = (level, prev) => {
-      if (level > prev) this.hud.showToast(`WANTED LEVEL ${'★'.repeat(level)}`, 2);
+      if (level > prev) {
+        this.npcEventLog?.log(`wanted level rose to ${level} star${level === 1 ? '' : 's'}`, this.elapsed || 0);
+        this.hud.showToast(`WANTED LEVEL ${'★'.repeat(level)}`, 2);
+      }
       else if (level === 0) this.hud.showToast('WANTED CLEARED', 2);
     };
     this.police = new PoliceManager(this.world, assets, this.population);
@@ -467,6 +477,13 @@ export class Game {
         const hourNow = this.traffic.clock ? this.traffic.clock.hour : 12;
         const locNow = this.world.locationAtPixel(focal.x, focal.y);
         this._weatherState = this.weather.update(dt, hourNow, locNow ? locNow.key : 'default');
+        // Phase A2: notable weather change for NPC reactions.
+        if (this._weatherState.kind !== this._prevNpcWeatherKind) {
+          if (this._prevNpcWeatherKind !== null && (this._weatherState.kind === 'rain' || this._weatherState.kind === 'storm')) {
+            this.npcEventLog?.log(`${this._weatherState.kind} started`, this.elapsed || 0);
+          }
+          this._prevNpcWeatherKind = this._weatherState.kind;
+        }
         this.traffic.weatherSpeedFactor = this._weatherState.trafficSpeedFactor;
         // Phase 12: first-visit district XP + collectible stashes.
         if (this.progression.visitDistrict(locNow?.key)) {
@@ -588,7 +605,10 @@ export class Game {
       });
       this.radio.update(dt);
       // Phase 15: collision sparks on impact edge + tutorial progression.
-      if (this.player.collided && !this._prevCollided) this.effects.spawnSparks(this.player.x, this.player.y, 12);
+      if (this.player.collided && !this._prevCollided) {
+        this.effects.spawnSparks(this.player.x, this.player.y, 12);
+        this.npcEventLog?.log('crashed a car', this.elapsed || 0); // Phase A2 notable event
+      }
       this._prevCollided = !!this.player.collided;
       this.tutorial.update({
         speed: Math.abs(this.player.speed || 0),
@@ -958,6 +978,7 @@ export class Game {
     }
     if (this.missions?.load) this.missions.load(data.missions);
     if (this.worldEvents?.load) this.worldEvents.load(data.worldEvents);
+    if (data.npcAi && this.npcMemory) this.npcMemory.load(data.npcAi); // Phase A2 (v3 field; absent on old saves)
     if (this.race && Number.isFinite(data.bestLapMs) && data.bestLapMs > 0) {
       this.race.bestLapMs = Math.max(this.race.bestLapMs || 0, data.bestLapMs);
     }
@@ -1824,6 +1845,7 @@ export class Game {
       if (!price) return { ok: false, message: 'No fines outstanding.' };
       if (!spend(price)) return { ok: false, message: 'Not enough cash.' };
       this.wanted.clear();
+      this.npcEventLog?.log('paid a fine at the police station', this.elapsed || 0);
       this.progression.counters.finesPaid++;
       this._gainXp(10);
       return { ok: true, message: `Fines paid ($${price}). Record cleared.` };
@@ -1864,6 +1886,7 @@ export class Game {
       progression: this.progression.serialize(),
       collectibles: this.collectibles.serialize(),
       worldEvents: this.worldEvents.serialize(),
+      npcAi: this.npcMemory ? this.npcMemory.serialize() : null, // Phase A2
       bestLapMs: this.race?.bestLapMs ?? null,
       muted: this.settings.muted,
     };
