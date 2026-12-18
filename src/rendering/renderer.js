@@ -668,6 +668,7 @@ export class Renderer {
         x - 15, Math.round(y - 31 + bob), 30, 40,
       );
       if (ped.state === 'talking' && ped.line) this._drawSpeechBubble(ctx, ped.line, x, y - 38);
+      else if (ped.isMainNpc && ped.aiEmote) this._drawEmoteBubble(ctx, ped.aiEmote, x, y - 42);
       else if (nearPlayer) this._drawMainNpcMarker(ctx, x, y - 40);
       return;
     }
@@ -701,7 +702,58 @@ export class Renderer {
     ctx.fill();
     ctx.restore();
     if (ped.state === 'talking' && ped.line) this._drawSpeechBubble(ctx, ped.line, x, y - 16);
+    else if (ped.isMainNpc && ped.aiEmote) this._drawEmoteBubble(ctx, ped.aiEmote, x, y - 26);
     else if (nearPlayer) this._drawMainNpcMarker(ctx, x, y - 24);
+  }
+
+  /**
+   * Phase A4: mood/emotion bubble above a main NPC's head. Glyphs map the
+   * fixed emote list (server schema) to small canvas-drawn symbols — no
+   * image assets needed, and they stay crisp at any zoom.
+   */
+  _drawEmoteBubble(ctx, emote, x, y) {
+    const GLYPHS = {
+      neutral: '•', happy: '☺', excited: '★', amused: '◕', grateful: '♥',
+      annoyed: '✖', angry: '!', scared: '?', suspicious: '§', sad: '☹',
+      thinking: '···', speech: '…',
+    };
+    const TINTS = {
+      happy: '#7ee08a', excited: '#7ee08a', amused: '#ffd64a', grateful: '#ffd64a',
+      annoyed: '#ffb04c', angry: '#ff6b5a', scared: '#6bb8ff', suspicious: '#c792ff', sad: '#5a7f9e',
+    };
+    const glyph = GLYPHS[emote] || '•';
+    const bob = Math.sin(performance.now() / 400) * 1.2;
+    ctx.save();
+    ctx.font = 'bold 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const w = Math.max(16, ctx.measureText(glyph).width + 10);
+    const bx = Math.round(x - w / 2);
+    const by = Math.round(y - 8 + bob);
+    ctx.fillStyle = 'rgba(248,248,244,0.96)';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(bx, by, w, 16, 7);
+    else ctx.rect(bx, by, w, 16);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x - 3, by + 15);
+    ctx.lineTo(x + 3, by + 15);
+    ctx.lineTo(x, by + 21);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = TINTS[emote] && emote !== 'angry' ? '#22252b' : '#b3261e';
+    if (TINTS[emote]) {
+      ctx.fillStyle = '#22252b';
+      ctx.fillText(glyph, x, by + 8.5);
+      ctx.fillStyle = TINTS[emote];
+      ctx.beginPath();
+      ctx.arc(bx + w - 3.5, by + 3.5, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = '#22252b';
+      ctx.fillText(glyph, x, by + 8.5);
+    }
+    ctx.restore();
   }
 
   /**

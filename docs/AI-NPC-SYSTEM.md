@@ -16,7 +16,7 @@ then approval before the next phase.
 | A1 | NPC profiles + placement (`src/ai/npcProfiles.js`, fixed homes, proximity) | ✅ done |
 | A2 | Context, memory, persistence (save version bump + migration) | ✅ done |
 | A3 | Reaction-first flow + glass panel (`src/ui/npcPanel.js`, `[G]` key) | ✅ done |
-| A4 | Mood/emotion simulation (`src/ai/moodSystem.js`) | ⏳ pending |
+| A4 | Mood/emotion simulation (`src/ai/moodSystem.js`) | ✅ done |
 | A5 | Voice input/output (`src/ai/voice.js`) | ⏳ pending |
 | A6 | Reliability, demo mode, README hackathon section, `docs/DEMO-SCRIPT.md` | ⏳ pending |
 
@@ -74,6 +74,15 @@ GET /            ─────────────────►  serves 
   untouched. With no server (standalone build) the service probes once,
   switches to local fallback lines, and the panel status reads
   `AI FALLBACK · no server`.
+- **Phase A4 mood:** `src/ai/moodSystem.js` — replies (trust_delta ≤ −2
+  lands at intensity 3; insulting Diego escalates to angry), live
+  context (wanted/weather/recent events) and discrete events move the
+  mood; it decays to the profile baseline after a 30 s grace + 15 s
+  steps. Visible effects: canvas emote bubbles (`renderer.js`), panel
+  mood dot + border tint (`data-mood`), scared mains step away from a
+  close player and angry mains stand firm instead of fleeing
+  (`PedestrianManager`). Mood also feeds the server prompt via memory,
+  so reactions change tone with mood.
 - Every AI failure returns a clear error code (below) so the client can
   fall back to the existing local lines (`getAmbientLine` / `AMBIENT_LINES`
   in `src/npcs/NpcCatalog.js`). The game must never freeze on the AI:

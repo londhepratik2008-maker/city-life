@@ -48,6 +48,7 @@ import { RailManager } from './gameplay/railManager.js';
 import { NpcMemoryStore } from './ai/npcMemory.js';
 import { buildNpcContext, NpcEventLog } from './ai/contextBuilder.js';
 import { NpcAiService } from './ai/npcAiService.js';
+import { MoodSystem } from './ai/moodSystem.js';
 import { NpcInteractionController } from './ai/npcInteraction.js';
 import { NpcPanel } from './ui/npcPanel.js';
 
@@ -88,6 +89,7 @@ export class Game {
     // glass panel. One wiring point: everything NPC-AI flows through
     // these three objects; the rest of Game only feeds snapshots.
     this.npcAiService = new NpcAiService({ memory: this.npcMemory });
+    this.moodSystem = new MoodSystem(this.npcMemory); // Phase A4
     this.npcInteraction = new NpcInteractionController({
       service: this.npcAiService,
       memory: this.npcMemory,
@@ -103,6 +105,7 @@ export class Game {
           ped.aiEmote = 'speech';
         },
         onShow: ({ profile, reply }) => {
+          this.moodSystem?.noteReply(profile.id, profile, reply, this.elapsed || 0);
           this.npcPanel?.show({ profile, reply, statusText: this.npcAiService.statusLabel() });
         },
         onThinking: () => this.npcPanel?.showThinking(),
@@ -1947,6 +1950,16 @@ export class Game {
   _updateNpcInteraction() {
     if (!this.npcInteraction || !this.controller) return;
     const focal = this.controller.focal;
+    // Phase A4: tick mood (context overrides + decay) for nearby mains
+    // and mirror it onto the ped for behaviour + the emote bubble.
+    if (this.moodSystem && this.pedestrians) {
+      const ctxNow = this._buildNpcContext();
+      for (const ped of this.pedestrians.active) {
+        if (!ped.isMainNpc) continue;
+        if (Math.hypot(ped.x - focal.x, ped.y - focal.y) > 420) continue;
+        ped.aiMood = this.moodSystem.tick(ped.npcId, ped.mainProfile, ctxNow, this.elapsed || 0);
+      }
+    }
     const onFoot = !!this.controller.onFoot;
     this.npcInteraction.update({
       playerX: focal.x,

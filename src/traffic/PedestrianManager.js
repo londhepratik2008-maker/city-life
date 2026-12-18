@@ -760,7 +760,13 @@ export class PedestrianManager {
       }
 
       // --- reactions ----------------------------------------------------
-      if (threat && ped.state !== NpcState.CROSSING) {
+      // Phase A4 mood behaviour (main NPCs only):
+      //  - angry: stand firm — face the threat, refuse to flee.
+      //  - scared: step away from a too-close player (below, after threats).
+      if (threat && ped.isMainNpc && ped.aiMood === 'angry' && ped.state !== NpcState.CROSSING) {
+        this._faceToward(ped, threat.x - ped.x, threat.y - ped.y, dt, true);
+        this._setState(ped, NpcState.STANDING, 0.4);
+      } else if (threat && ped.state !== NpcState.CROSSING) {
         if (ped.state !== NpcState.REACTING) {
           ped.memory.threatCount++;
           ped.memory.lastThreatAt = ped.age;
@@ -770,6 +776,28 @@ export class PedestrianManager {
       } else if (ped.state === NpcState.REACTING && !threat) {
         const back = ped.prevState === NpcState.REACTING ? NpcState.WALKING : ped.prevState;
         this._setState(ped, back === NpcState.TALKING ? NpcState.WALKING : back);
+      }
+
+      // Phase A4: a scared main NPC steps away from a too-close player
+      // (max-distance walkable neighbour), then resumes the normal flow.
+      if (ped.isMainNpc && ped.aiMood === 'scared' && !threat
+        && ped.state !== NpcState.TALKING && ped.state !== NpcState.CROSSING
+        && ped.state !== NpcState.REACTING && distToPlayer2 < 56 * 56) {
+        let best = null;
+        let bestScore = -Infinity;
+        for (const [dx, dy] of DIRS) {
+          const nx = ped.tx + dx;
+          const ny = ped.ty + dy;
+          if (!this._walkable(nx, ny)) continue;
+          const score = Math.hypot((nx + 0.5) * ts - centre.x, (ny + 0.5) * ts - centre.y);
+          if (score > bestScore) { bestScore = score; best = { x: nx, y: ny, tx: nx, ty: ny }; }
+        }
+        if (best) {
+          ped.walkTarget = best;
+          ped.path = null;
+          ped.pathI = 0;
+          this._setState(ped, NpcState.WALKING);
+        }
       }
 
       // --- blocked-by-vehicle detection & avoidance -------------------

@@ -1418,3 +1418,13 @@ body {
     bottom: 150px;
   }
 }
+
+/* Phase A4: subtle mood tint on the glass panel (data-mood set by npcPanel). */
+#npc-panel[data-mood='angry'] { border-color: rgba(255, 107, 90, 0.55); }
+#npc-panel[data-mood='annoyed'] { border-color: rgba(255, 176, 76, 0.5); }
+#npc-panel[data-mood='scared'] { border-color: rgba(107, 184, 255, 0.5); }
+#npc-panel[data-mood='suspicious'] { border-color: rgba(199, 146, 255, 0.5); }
+#npc-panel[data-mood='happy'] { border-color: rgba(126, 224, 138, 0.45); }
+#npc-panel[data-mood='excited'] { border-color: rgba(126, 224, 138, 0.55); }
+#npc-panel[data-mood='grateful'] { border-color: rgba(255, 214, 74, 0.5); }
+#npc-panel[data-mood='sad'] { border-color: rgba(90, 127, 158, 0.55); }
