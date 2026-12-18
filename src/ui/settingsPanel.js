@@ -93,6 +93,10 @@ export class SettingsPanel {
     };
     toggle('Screen shake', 'shake');
     toggle('Reduce flashing (accessibility)', 'reduceFlash');
+    toggle('NPC voice input (hold V / MIC)', 'npcVoiceInput'); // Phase A5
+    toggle('NPC speech (TTS)', 'npcTts');
+    toggle('Voice auto-send on release', 'npcVoiceAutoSend');
+    slider('NPC voice volume', 'npcVoiceVolume');
 
     const qRow = this._row('Quality');
     const sel = document.createElement('select');

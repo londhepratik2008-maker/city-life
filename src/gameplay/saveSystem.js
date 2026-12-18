@@ -33,6 +33,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
   shake: true,
   reduceFlash: false,
   quality: 'auto', // 'auto' | 'high' | 'low'
+  npcVoiceInput: true, // Phase A5: hold-[V] / MIC speech recognition
+  npcTts: true, // Phase A5: spoken NPC lines
+  npcVoiceVolume: 1, // 0..1
+  npcVoiceAutoSend: true, // send the transcript on mic release (vs. leave it editable)
   activeSlot: 1,
   keys: null, // {action: [codes]} overrides, null = defaults
   tutorialDone: false,
@@ -114,6 +118,10 @@ export function validateSettings(raw) {
   out.shake = raw.shake !== false;
   out.reduceFlash = !!raw.reduceFlash;
   out.quality = ['auto', 'high', 'low'].includes(raw.quality) ? raw.quality : 'auto';
+  out.npcVoiceInput = raw.npcVoiceInput !== false;
+  out.npcTts = raw.npcTts !== false;
+  out.npcVoiceVolume = num01(raw.npcVoiceVolume, 1);
+  out.npcVoiceAutoSend = raw.npcVoiceAutoSend !== false;
   out.activeSlot = SAVE_SLOTS.includes(raw.activeSlot) ? raw.activeSlot : 1;
   out.keys = raw.keys && typeof raw.keys === 'object' ? raw.keys : null;
   out.tutorialDone = !!raw.tutorialDone;

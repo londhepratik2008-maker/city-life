@@ -87,7 +87,10 @@ export class NpcPanel {
   _wireInput() {
     if (this.inputEl) {
       this.inputEl.addEventListener('keydown', (e) => {
-        e.stopPropagation();
+        // Enter/Esc are consumed here; other keys keep bubbling so the
+        // hold-[V] window listener (voice) can still see them. Game keys
+        // stay blocked by InputManager capture mode regardless.
+        if (e.key === 'Enter' || e.key === 'Escape') e.stopPropagation();
         if (e.key === 'Enter') {
           const text = this.inputEl.value.trim();
           if (text) this.hooks.onSubmit?.(text);

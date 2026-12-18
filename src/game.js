@@ -49,6 +49,7 @@ import { NpcMemoryStore } from './ai/npcMemory.js';
 import { buildNpcContext, NpcEventLog } from './ai/contextBuilder.js';
 import { NpcAiService } from './ai/npcAiService.js';
 import { MoodSystem } from './ai/moodSystem.js';
+import { NpcVoiceManager } from './ai/voice.js';
 import { NpcInteractionController } from './ai/npcInteraction.js';
 import { NpcPanel } from './ui/npcPanel.js';
 
@@ -90,6 +91,35 @@ export class Game {
     // these three objects; the rest of Game only feeds snapshots.
     this.npcAiService = new NpcAiService({ memory: this.npcMemory });
     this.moodSystem = new MoodSystem(this.npcMemory); // Phase A4
+    // Phase A5: voice in/out. Callbacks only fire at runtime (after the
+    // panel/interaction exist below), so referencing them is safe here.
+    this.npcVoice = new NpcVoiceManager({
+      settingsProvider: () => ({
+        voiceInput: this.settings.npcVoiceInput !== false,
+        tts: this.settings.npcTts !== false,
+        volume: this.settings.npcVoiceVolume ?? 1,
+        muted: this.settings.muted,
+        autoSend: this.settings.npcVoiceAutoSend !== false,
+      }),
+      onInterim: (text) => {
+        if (this.npcPanel?.inputEl) this.npcPanel.inputEl.value = String(text).slice(0, 120);
+      },
+      onFinalTranscript: (text) => {
+        const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+        if (!clean || !this.npcPanel) return;
+        if (!this.npcPanel.isInputOpen) this.npcPanel.openInput();
+        this.npcPanel.inputEl.value = clean;
+        if (this.settings.npcVoiceAutoSend !== false && this.npcInteraction?.state === 'input') {
+          this.npcPanel.closeInput();
+          void this.npcInteraction.respond(clean);
+        }
+      },
+      onError: (code) => {
+        if (code === 'not-supported' || code === 'not-allowed') {
+          this.hud?.showToast('VOICE INPUT UNAVAILABLE IN THIS BROWSER', 1.8);
+        }
+      },
+    });
     this.npcInteraction = new NpcInteractionController({
       service: this.npcAiService,
       memory: this.npcMemory,
@@ -107,11 +137,13 @@ export class Game {
         onShow: ({ profile, reply }) => {
           this.moodSystem?.noteReply(profile.id, profile, reply, this.elapsed || 0);
           this.npcPanel?.show({ profile, reply, statusText: this.npcAiService.statusLabel() });
+          this.npcVoice?.speak(reply.line, profile); // Phase A5 TTS (honours toggles + master mute)
         },
         onThinking: () => this.npcPanel?.showThinking(),
         onInputOpen: () => this.npcPanel?.openInput(),
         onGoodbye: ({ line }) => this.npcPanel?.showGoodbye(line),
         onClose: (reason) => {
+          this.npcVoice?.cancel(); // Phase A5: never talk over a closed panel
           if (reason === 'walked-away') {
             // Let the goodbye line read briefly before the panel fades.
             setTimeout(() => this.npcPanel?.close(), 1400);
@@ -134,6 +166,31 @@ export class Game {
       reduceMotion: () => !!this.settings.reduceFlash,
     });
     this._refreshNpcKeyHint();
+    // Phase A5: unsupported browsers get a disabled MIC button + note;
+    // hold-[V] works via a raw window listener because InputManager
+    // capture mode (active while typing) suppresses wasPressed().
+    if (this.npcPanel?.micBtn && !this.npcVoice.inputSupported) {
+      this.npcPanel.micBtn.disabled = true;
+      this.npcPanel.micBtn.title = 'Voice input not supported in this browser';
+      this.npcPanel.micBtn.textContent = 'NO MIC';
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('keydown', (e) => {
+        if (e.repeat) return;
+        const code = this.input.bindings.npcTalk?.[0];
+        if (code && e.code === code && this.npcPanel?.isInputOpen && this.npcVoice?.inputSupported) {
+          e.preventDefault();
+          this._onNpcMicStart();
+        }
+      });
+      window.addEventListener('keyup', (e) => {
+        const code = this.input.bindings.npcTalk?.[0];
+        if (code && e.code === code && this.npcVoice?.isListening) {
+          e.preventDefault();
+          this._onNpcMicEnd();
+        }
+      });
+    }
     this.incidents = new IncidentManager(this.world, this.population);
     this.playerDamage = 0; // 0..100, smoke only (never disables the player)
     this.traffic = new TrafficManager(this.world, this.assets, { population: this.population });
@@ -1971,6 +2028,20 @@ export class Game {
     });
   }
 
+  /** Phase A5: hold-to-talk start (panel MIC button or hold [V]). */
+  _onNpcMicStart() {
+    if (!this.npcVoice?.inputSupported || this.settings.npcVoiceInput === false) return;
+    if (this.npcPanel && !this.npcPanel.isInputOpen) this.npcPanel.openInput();
+    this.npcPanel?.micBtn?.classList.add('listening');
+    this.npcVoice.startListening();
+  }
+
+  /** Phase A5: hold-to-talk release — recognition end delivers the transcript. */
+  _onNpcMicEnd() {
+    this.npcPanel?.micBtn?.classList.remove('listening');
+    this.npcVoice?.stopListening();
+  }
+
   _refreshNpcKeyHint() {
     const codes = this.input?.bindings?.npcRespond || [];
     const label = codes[0] ? codes[0].replace(/^Key/, '').replace(/^Digit/, '') : 'G';
@@ -2084,6 +2155,9 @@ export class Game {
     }
     if (this.paused) return;
     if (this.input.wasPressed('npcRespond')) this.npcInteraction?.requestRespond(); // Phase A3 [G]
+    if (this.input.wasPressed('npcTalk') && this.npcPanel?.isOpen && !this.npcPanel.isInputOpen) {
+      if (this.npcInteraction?.requestRespond()) this._onNpcMicStart(); // Phase A5 [V] from hint state
+    }
     if (this.input.wasPressed('radio')) this._cycleRadio();
     if (this.input.wasPressed('race')) {
       if (this.controller.onFoot) this.hud.showToast('ENTER A VEHICLE FOR TIME TRIAL', 1.6);

@@ -17,7 +17,7 @@ then approval before the next phase.
 | A2 | Context, memory, persistence (save version bump + migration) | ✅ done |
 | A3 | Reaction-first flow + glass panel (`src/ui/npcPanel.js`, `[G]` key) | ✅ done |
 | A4 | Mood/emotion simulation (`src/ai/moodSystem.js`) | ✅ done |
-| A5 | Voice input/output (`src/ai/voice.js`) | ⏳ pending |
+| A5 | Voice input/output (`src/ai/voice.js`) | ✅ done |
 | A6 | Reliability, demo mode, README hackathon section, `docs/DEMO-SCRIPT.md` | ⏳ pending |
 
 ## Architecture
@@ -83,6 +83,16 @@ GET /            ─────────────────►  serves 
   close player and angry mains stand firm instead of fleeing
   (`PedestrianManager`). Mood also feeds the server prompt via memory,
   so reactions change tone with mood.
+- **Phase A5 voice:** `src/ai/voice.js` — hold `[V]`/MIC speech
+  recognition (interim text fills the input live; release sends it when
+  auto-send is on, otherwise leaves it editable) and per-NPC TTS
+  (profile pitch/rate/voice-hint; Sofia bright/fast vs Tomas low/slow).
+  Settings: voice input, TTS, voice volume, auto-send (persisted in
+  settings; master mute silences TTS; speech cancels on panel close).
+  Unsupported browsers: MIC button disabled with a `NO MIC` note and
+  typed input is completely unaffected. Note: hold-[V] is consumed
+  while the response box is open (by design — it is the talk key, per
+  spec), but only when recognition is actually supported.
 - Every AI failure returns a clear error code (below) so the client can
   fall back to the existing local lines (`getAmbientLine` / `AMBIENT_LINES`
   in `src/npcs/NpcCatalog.js`). The game must never freeze on the AI:
