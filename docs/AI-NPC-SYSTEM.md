@@ -6,9 +6,10 @@ Arjun, Sofia, Tomas, Diego). The NPC notices the player first, reacts in
 character with a mood and emotion. No chat log — only the current exchange
 in a frosted-glass panel (Phases A3+).
 
-**Status: Phase A0 (backend + Gemini proxy) is implemented and tested.
-Phases A1–A6 are not started yet** — one phase at a time, tests + commit,
-then approval before the next phase.
+**Status: Phases A0–A6 are implemented, tested and committed
+(one commit per phase).** The only remaining step is a live-mode check
+with a real `GEMINI_API_KEY` in `.env` (all live-Gemini code paths are
+tested against mocked fetch; mock mode needs no key at all).
 
 | Phase | What | State |
 |---|---|---|
@@ -18,7 +19,7 @@ then approval before the next phase.
 | A3 | Reaction-first flow + glass panel (`src/ui/npcPanel.js`, `[G]` key) | ✅ done |
 | A4 | Mood/emotion simulation (`src/ai/moodSystem.js`) | ✅ done |
 | A5 | Voice input/output (`src/ai/voice.js`) | ✅ done |
-| A6 | Reliability, demo mode, README hackathon section, `docs/DEMO-SCRIPT.md` | ⏳ pending |
+| A6 | Reliability, demo mode, README hackathon section, `docs/DEMO-SCRIPT.md` | ✅ done |
 
 ## Architecture
 
@@ -93,6 +94,30 @@ GET /            ─────────────────►  serves 
   typed input is completely unaffected. Note: hold-[V] is consumed
   while the response box is open (by design — it is the talk key, per
   spec), but only when recognition is actually supported.
+- **Phase A6 reliability/demo:** serialized request queue + 20 s reply
+  cache + health-seeded daily budget in the client service; failure
+  tests for slow responses (client timeout → fallback), invalid server
+  replies, quota and missing key (server suite), and prompt injection
+  (server prompt capture + end-to-end mock); tiny demo status line in
+  the panel (`AI LIVE · model` / `AI MOCK · offline demo` /
+  `AI FALLBACK · no server`); procedural panel blips
+  (`src/ai/npcSounds.js`, registered in `docs/ASSET-REGISTRY.md`);
+  README hackathon section and `docs/DEMO-SCRIPT.md` (incl. the
+  record-a-backup-video reminder). Standalone rebuilt with
+  `tools/build-single-html.mjs` — it contains no API key and runs the
+  NPCs on fallback lines.
+
+## Known limits (by design / current phase state)
+
+- Live Gemini is exercised only against mocked fetch in tests; a real
+  key + `NPC_AI_MODE=live` is the one untested-in-CI path (mock mode is
+  the default and covers the full demo offline).
+- Voice input needs Chrome/Edge (`SpeechRecognition`); elsewhere the
+  MIC button shows `NO MIC` and typing is unaffected.
+- Compaction summary is one line-field from the `compact` call; notes
+  newer than the last compaction are sent again until the next fold.
+- The panel sits above the speedometer (bottom-right stacking) so the
+  minimap/wanted/speedo never overlap it.
 - Every AI failure returns a clear error code (below) so the client can
   fall back to the existing local lines (`getAmbientLine` / `AMBIENT_LINES`
   in `src/npcs/NpcCatalog.js`). The game must never freeze on the AI:
@@ -260,8 +285,9 @@ traversal — the backend source and secrets are not web-readable.
 
 ## Tests
 
-`npm test` runs every `tests/*-test.mjs` suite (24 pre-existing game
-suites + `ai-npc-server-test.mjs`). The AI suite covers: health, mock
+`npm test` runs every `tests/*-test.mjs` suite (the pre-existing game
+suites + 7 `ai-npc-*-test.mjs` suites: server, profiles, memory,
+interaction, mood, voice, reliability). The server suite covers: health, mock
 reactions for all five NPCs, situational mock lines (Maya + damage,
 Diego + wanted), trust-positive/negative replies, request validation,
 rate limiting, mocked-Gemini success (endpoint, `x-goog-api-key` header,

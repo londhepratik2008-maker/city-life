@@ -69,6 +69,35 @@ export class NpcAiService {
     this._dailyLimit = 200;
     this._lastReactionAt = new Map(); // npcId -> ms
     this._compacting = new Set();
+    // Phase A6: short-lived reply cache (identical situation+memory
+    // within the TTL replays instead of spending free-tier budget).
+    this._cache = new Map(); // key -> {reply, atMs}
+    this.cacheTtlMs = opts.cacheTtlMs ?? 20000;
+    this.cacheEnabled = opts.enableCache !== false;
+    this.cacheHits = 0;
+  }
+
+  _cacheKey(npcId, mode, playerText, context, memSnap) {
+    const stableCtx = Object.keys(context || {}).sort()
+      .map((k) => `${k}=${JSON.stringify(context[k])}`).join('&');
+    return [npcId, mode, mode === 'reply' ? String(playerText).slice(0, 120) : '',
+      stableCtx, memSnap?.trust ?? 0, memSnap?.timesMet ?? 0,
+      (memSnap?.notes || []).join('|')].join('§');
+  }
+
+  _cacheGet(key) {
+    if (!this.cacheEnabled) return null;
+    const hit = this._cache.get(key);
+    if (!hit) return null;
+    if (this.now() - hit.atMs > this.cacheTtlMs) { this._cache.delete(key); return null; }
+    this.cacheHits++;
+    return { ...hit.reply };
+  }
+
+  _cachePut(key, reply) {
+    if (!this.cacheEnabled) return;
+    if (this._cache.size >= 50) this._cache.delete(this._cache.keys().next().value);
+    this._cache.set(key, { reply: { ...reply }, atMs: this.now() });
   }
 
   /** 'live' | 'mock' | 'fallback' — what the panel status line shows. */
@@ -196,6 +225,9 @@ export class NpcAiService {
         const r = this.fallbackReply(profile?.personality || 'calm', context, fallbackMood);
         return { ...r, source: AI_SOURCE.FALLBACK };
       };
+      const cacheKey = this._cacheKey(npcId, mode, playerText, context, memSnap);
+      const cached = this._cacheGet(cacheKey);
+      if (cached) return cached;
       const reachable = await this.probe();
       if (!reachable) return fallback();
       this.#rollDay();
@@ -222,7 +254,9 @@ export class NpcAiService {
         ? validateCompactClient(json?.reply, fallbackMood)
         : validateClientReply(json?.reply, fallbackMood);
       if (!validated) return fallback();
-      return { ...validated, source: json.source === 'mock' ? AI_SOURCE.MOCK : AI_SOURCE.GEMINI };
+      const sourced = { ...validated, source: json.source === 'mock' ? AI_SOURCE.MOCK : AI_SOURCE.GEMINI };
+      this._cachePut(cacheKey, sourced);
+      return sourced;
     };
     // Serialize: one in-flight NPC request at a time (free-tier friendly,
     // and replies can never arrive out of order in the panel).

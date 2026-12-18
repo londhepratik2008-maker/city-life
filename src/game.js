@@ -50,6 +50,7 @@ import { buildNpcContext, NpcEventLog } from './ai/contextBuilder.js';
 import { NpcAiService } from './ai/npcAiService.js';
 import { MoodSystem } from './ai/moodSystem.js';
 import { NpcVoiceManager } from './ai/voice.js';
+import { NpcSoundFX } from './ai/npcSounds.js';
 import { NpcInteractionController } from './ai/npcInteraction.js';
 import { NpcPanel } from './ui/npcPanel.js';
 
@@ -120,6 +121,9 @@ export class Game {
         }
       },
     });
+    this.npcSounds = new NpcSoundFX({ // Phase A6: subtle procedural panel blips
+      settingsProvider: () => ({ muted: this.settings.muted, volume: this.settings.masterVolume }),
+    });
     this.npcInteraction = new NpcInteractionController({
       service: this.npcAiService,
       memory: this.npcMemory,
@@ -133,11 +137,13 @@ export class Game {
             this.pedestrians._faceToward(ped, focal.x - ped.x, focal.y - ped.y, 1, true);
           }
           ped.aiEmote = 'speech';
+          this.npcSounds?.playPop();
         },
         onShow: ({ profile, reply }) => {
           this.moodSystem?.noteReply(profile.id, profile, reply, this.elapsed || 0);
           this.npcPanel?.show({ profile, reply, statusText: this.npcAiService.statusLabel() });
           this.npcVoice?.speak(reply.line, profile); // Phase A5 TTS (honours toggles + master mute)
+          this.npcSounds?.playReceive();
         },
         onThinking: () => this.npcPanel?.showThinking(),
         onInputOpen: () => this.npcPanel?.openInput(),
@@ -155,6 +161,7 @@ export class Game {
     });
     this.npcPanel = new NpcPanel({
       onSubmit: (text) => {
+        this.npcSounds?.playSend();
         this.npcPanel.closeInput();
         void this.npcInteraction.respond(text);
       },
@@ -2033,12 +2040,14 @@ export class Game {
     if (!this.npcVoice?.inputSupported || this.settings.npcVoiceInput === false) return;
     if (this.npcPanel && !this.npcPanel.isInputOpen) this.npcPanel.openInput();
     this.npcPanel?.micBtn?.classList.add('listening');
+    this.npcSounds?.playMicStart();
     this.npcVoice.startListening();
   }
 
   /** Phase A5: hold-to-talk release — recognition end delivers the transcript. */
   _onNpcMicEnd() {
     this.npcPanel?.micBtn?.classList.remove('listening');
+    this.npcSounds?.playMicStop();
     this.npcVoice?.stopListening();
   }
 

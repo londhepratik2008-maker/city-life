@@ -149,6 +149,23 @@ TRN-* above; the rest remain reference). Rail art is horizontal-straight only:
   `ASSETS/source-images/` 5 JPEGs, `ASSETS/32px/` duplicate pack — archival.
   `ASSETS/__MACOSX/`, `desktop.ini` files — junk, ignore.
 
+## AI-NPC / hackathon additions (Phase A0-A6, procedural — no new files)
+
+All original to CITY LIFE, drawn/spoken at runtime; nothing to license:
+
+- **Emote bubbles:** canvas glyphs in `src/rendering/renderer.js`
+  (`_drawEmoteBubble`) for the fixed emote list — neutral, happy,
+  excited, amused, grateful, annoyed, angry, scared, suspicious, sad,
+  thinking, speech. Glyph+dot design keeps them crisp at any zoom.
+- **Main-NPC head icon:** pulsing `!` ping (`_drawMainNpcMarker`),
+  minimap gold squares (`hud.js`), panel avatar is a text-initial disc
+  (CSS) — portrait upgrades can swap in square crops later.
+- **Panel UI:** DOM/CSS frosted glass (`#npc-panel` in `styles/main.css`,
+  `src/ui/npcPanel.js`); MIC/listening states are CSS classes.
+- **Sounds:** procedural WebAudio blips (`src/ai/npcSounds.js` — pop,
+  send, receive, mic start/stop). Still zero audio files in the repo.
+- **Voice:** browser SpeechRecognition/SpeechSynthesis only; no assets.
+
 ## Missing assets required (priority for future parts)
 
 1. **Blockers for new structures:** airport terminal + runway (RES-01),
