@@ -1205,3 +1205,216 @@ body {
   font-style: italic;
   color: #6f7a80;
 }
+
+/* ------------------------------------------------- Phase A3: NPC glass panel */
+/* Bottom-right, stacked above the speedometer (170px wide, ~150px tall at
+   right:18/bottom:18) so it never overlaps the minimap, wanted stars or
+   speedometer. Frosted glass: the game stays visible behind it. */
+#npc-panel {
+  position: absolute;
+  right: 18px;
+  bottom: 182px;
+  z-index: 20;
+  width: min(360px, calc(100vw - 36px));
+  padding: 12px 14px 11px;
+  color: #f4f7fa;
+  background: rgba(15, 20, 30, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 14px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 0.22s ease, transform 0.22s ease;
+  pointer-events: none;
+}
+
+/* Opaque fallback where backdrop-filter is unsupported (checked twice:
+   the @supports block below turns the glass ON only when available). */
+#npc-panel {
+  background: rgba(15, 20, 30, 0.82);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  #npc-panel {
+    background: rgba(15, 20, 30, 0.35);
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+  }
+}
+
+#npc-panel.visible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+/* Accessibility: reduce-flashing toggle kills fade/slide animation. */
+#npc-panel.no-anim {
+  transition: none;
+  transform: none;
+}
+
+.npc-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.npc-panel-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: rgba(255, 214, 74, 0.9);
+  color: #22252b;
+  font-size: 14px;
+  font-weight: 800;
+  text-shadow: none;
+}
+
+.npc-panel-id {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+  min-width: 0;
+}
+
+.npc-panel-name {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.npc-panel-role {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(244, 247, 250, 0.72);
+}
+
+.npc-panel-mood {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.npc-panel-mood::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #9fb3c8;
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.4);
+}
+
+.npc-panel-mood.mood-happy::before,
+.npc-panel-mood.mood-excited::before { background: #7ee08a; }
+.npc-panel-mood.mood-amused::before,
+.npc-panel-mood.mood-grateful::before { background: #ffd64a; }
+.npc-panel-mood.mood-annoyed::before,
+.npc-panel-mood.mood-angry::before { background: #ff6b5a; }
+.npc-panel-mood.mood-scared::before { background: #6bb8ff; }
+.npc-panel-mood.mood-suspicious::before { background: #c792ff; }
+.npc-panel-mood.mood-sad::before { background: #5a7f9e; }
+
+.npc-panel-status {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: rgba(244, 247, 250, 0.55);
+  white-space: nowrap;
+}
+
+.npc-panel-line {
+  font-size: 15px;
+  line-height: 1.35;
+  font-weight: 600;
+}
+
+.npc-panel-hint {
+  margin-top: 8px;
+  font-size: 12px;
+  color: rgba(244, 247, 250, 0.85);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.npc-panel-input-row {
+  margin-top: 9px;
+  display: flex;
+  gap: 7px;
+}
+
+#npc-panel-input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 14px;
+  color: #f4f7fa;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 9px;
+  outline: none;
+}
+
+#npc-panel-input:focus {
+  border-color: rgba(255, 214, 74, 0.85);
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.npc-panel-mic {
+  flex: 0 0 auto;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #f4f7fa;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.npc-panel-mic.listening {
+  background: rgba(255, 90, 76, 0.55);
+  border-color: rgba(255, 180, 170, 0.9);
+}
+
+.npc-panel-thinking {
+  margin-top: 6px;
+  font-size: 16px;
+  letter-spacing: 0.3em;
+  color: rgba(244, 247, 250, 0.75);
+  animation: npc-panel-pulse 1s ease-in-out infinite;
+}
+
+@keyframes npc-panel-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+
+#npc-panel.no-anim .npc-panel-thinking {
+  animation: none;
+}
+
+@media (max-width: 760px) {
+  #npc-panel {
+    right: 10px;
+    left: 10px;
+    width: auto;
+    bottom: 150px;
+  }
+}

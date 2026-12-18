@@ -15,7 +15,7 @@ then approval before the next phase.
 | A0 | Backend + Gemini proxy (`server/`), `.env.example`, mock mode | ✅ done |
 | A1 | NPC profiles + placement (`src/ai/npcProfiles.js`, fixed homes, proximity) | ✅ done |
 | A2 | Context, memory, persistence (save version bump + migration) | ✅ done |
-| A3 | Reaction-first flow + glass panel (`src/ui/npcPanel.js`, `[G]` key) | ⏳ pending |
+| A3 | Reaction-first flow + glass panel (`src/ui/npcPanel.js`, `[G]` key) | ✅ done |
 | A4 | Mood/emotion simulation (`src/ai/moodSystem.js`) | ⏳ pending |
 | A5 | Voice input/output (`src/ai/voice.js`) | ⏳ pending |
 | A6 | Reliability, demo mode, README hackathon section, `docs/DEMO-SCRIPT.md` | ⏳ pending |
@@ -62,6 +62,18 @@ GET /            ─────────────────►  serves 
   empty memory blob and still load (tested). Every 12 turns the service
   may spend one extra `mode:"compact"` call (server-side, mock or live)
   to fold notes into the summary.
+- **Phase A3 interaction:** `src/ai/npcAiService.js` (health probe →
+  live/mock/fallback source, serialized queue, client-side budget caps,
+  per-NPC 30 s reaction cooldown, compaction calls), `src/ai/npcInteraction.js`
+  (instant local emote first, then the AI line; walk-away goodbye),
+  `src/ui/npcPanel.js` + glass CSS in `styles/main.css` (bottom-right
+  above the speedometer, 8 s fade, thinking indicator, `[G]` hint from
+  the remappable `npcRespond` binding), and an input-capture mode in
+  `InputManager` so typed replies never steer the car. Non-main
+  pedestrians keep using the existing `setConversationProvider` seam
+  untouched. With no server (standalone build) the service probes once,
+  switches to local fallback lines, and the panel status reads
+  `AI FALLBACK · no server`.
 - Every AI failure returns a clear error code (below) so the client can
   fall back to the existing local lines (`getAmbientLine` / `AMBIENT_LINES`
   in `src/npcs/NpcCatalog.js`). The game must never freeze on the AI:

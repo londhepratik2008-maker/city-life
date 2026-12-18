@@ -46,7 +46,10 @@ import { CollectibleManager } from './gameplay/collectibles.js';
 import { BusRouteManager } from './gameplay/busRoutes.js';
 import { RailManager } from './gameplay/railManager.js';
 import { NpcMemoryStore } from './ai/npcMemory.js';
-import { NpcEventLog } from './ai/contextBuilder.js';
+import { buildNpcContext, NpcEventLog } from './ai/contextBuilder.js';
+import { NpcAiService } from './ai/npcAiService.js';
+import { NpcInteractionController } from './ai/npcInteraction.js';
+import { NpcPanel } from './ui/npcPanel.js';
 
 const REPAINT_COLORS = [null, '#3fa7d6', '#e8c832', '#58b368', '#b565d8', '#f2f2f2', '#222831', '#ff7a1a'];
 const REPAINT_NAMES = ['Stock', 'Blue', 'Yellow', 'Green', 'Purple', 'White', 'Black', 'Orange'];
@@ -81,6 +84,53 @@ export class Game {
     this.npcMemory = new NpcMemoryStore();
     this.npcEventLog = new NpcEventLog();
     this._prevNpcWeatherKind = null;
+    // Phase A3: AI NPC client service + reaction-first interaction +
+    // glass panel. One wiring point: everything NPC-AI flows through
+    // these three objects; the rest of Game only feeds snapshots.
+    this.npcAiService = new NpcAiService({ memory: this.npcMemory });
+    this.npcInteraction = new NpcInteractionController({
+      service: this.npcAiService,
+      memory: this.npcMemory,
+      tileSize: this.world.tileSize,
+      hooks: {
+        getContext: () => this._buildNpcContext(),
+        onInstantEmote: (ped) => {
+          // Instant local reaction: face the player + speech emote.
+          const focal = this.controller?.focal;
+          if (focal && this.pedestrians._faceToward) {
+            this.pedestrians._faceToward(ped, focal.x - ped.x, focal.y - ped.y, 1, true);
+          }
+          ped.aiEmote = 'speech';
+        },
+        onShow: ({ profile, reply }) => {
+          this.npcPanel?.show({ profile, reply, statusText: this.npcAiService.statusLabel() });
+        },
+        onThinking: () => this.npcPanel?.showThinking(),
+        onInputOpen: () => this.npcPanel?.openInput(),
+        onGoodbye: ({ line }) => this.npcPanel?.showGoodbye(line),
+        onClose: (reason) => {
+          if (reason === 'walked-away') {
+            // Let the goodbye line read briefly before the panel fades.
+            setTimeout(() => this.npcPanel?.close(), 1400);
+          } else {
+            this.npcPanel?.close();
+          }
+        },
+      },
+    });
+    this.npcPanel = new NpcPanel({
+      onSubmit: (text) => {
+        this.npcPanel.closeInput();
+        void this.npcInteraction.respond(text);
+      },
+      onCancel: () => this.npcInteraction.cancelInput(),
+      onFadeTimeout: () => this.npcInteraction.close('fade'),
+      onInputCaptureChange: (capturing) => this.input.setInputCapture(capturing),
+      onMicStart: () => this._onNpcMicStart?.(),
+      onMicEnd: () => this._onNpcMicEnd?.(),
+      reduceMotion: () => !!this.settings.reduceFlash,
+    });
+    this._refreshNpcKeyHint();
     this.incidents = new IncidentManager(this.world, this.population);
     this.playerDamage = 0; // 0..100, smoke only (never disables the player)
     this.traffic = new TrafficManager(this.world, this.assets, { population: this.population });
@@ -550,6 +600,7 @@ export class Game {
         lights: this.traffic.simulation ? this.traffic.simulation.lights : null,
         simTime: this.traffic.simulation ? this.traffic.simulation.simTime : 0,
       });
+      this._updateNpcInteraction(); // Phase A3: NPC notices player -> reaction -> [G] respond
       this.police.update(dt, focal, this.wanted, this.traffic.vehicles);
       this.responseDirector.update(dt, {
         player: focal,
@@ -951,6 +1002,7 @@ export class Game {
   setPaused(paused) {
     if (!this.started) return;
     this.paused = !!paused;
+    if (this.paused) this.npcInteraction?.close('paused'); // Phase A3: panel never lingers over pause menu (also releases input capture via panel)
     if (this._pauseMenu) this._pauseMenu.hidden = !this.paused;
     this.audio.setSuspended(this.paused);
   }
@@ -1010,6 +1062,7 @@ export class Game {
     const keys = { ...(this.settings.keys || {}), [action]: [code] };
     this.saveManager.saveSettings({ keys });
     this.settings = this.saveManager.settings;
+    if (action === 'npcRespond') this._refreshNpcKeyHint();
     this.hud.showToast(`${action.toUpperCase()} → ${code.replace(/^Key/, '')}`, 1.6);
   }
 
@@ -1870,6 +1923,47 @@ export class Game {
     return { ok: false, message: action && action.disabled ? 'Unavailable right now.' : '' };
   }
 
+  /** Phase A3: snapshot for buildNpcContext (kept tiny for the server). */
+  _buildNpcContext() {
+    const focal = this.controller?.focal || this.player;
+    const onFoot = !!this.controller?.onFoot;
+    const loc = this.world.locationAtPixel(focal.x, focal.y);
+    const vehicle = this.controller?.possessed || this.player;
+    return buildNpcContext({
+      hour: this.traffic?.clock ? this.traffic.clock.hour : 12,
+      weatherKind: this._weatherState?.kind || 'clear',
+      districtName: loc?.name || 'the city',
+      wantedLevel: this.wanted?.level || 0,
+      cash: this.economy?.cash || 0,
+      onFoot,
+      vehicleName: vehicleName(vehicle),
+      vehicleDamage: this.playerDamage || 0,
+      events: this.npcEventLog ? this.npcEventLog.recent() : [],
+      nowSec: this.elapsed || 0,
+    });
+  }
+
+  /** Phase A3: per-frame proximity/reaction tick (no-op when idle far away). */
+  _updateNpcInteraction() {
+    if (!this.npcInteraction || !this.controller) return;
+    const focal = this.controller.focal;
+    const onFoot = !!this.controller.onFoot;
+    this.npcInteraction.update({
+      playerX: focal.x,
+      playerY: focal.y,
+      onFoot,
+      speed: onFoot ? (this.controller.character?.speed || 0) : Math.abs(this.player.speed || 0),
+      peds: this.pedestrians.active,
+      context: this._buildNpcContext(),
+    });
+  }
+
+  _refreshNpcKeyHint() {
+    const codes = this.input?.bindings?.npcRespond || [];
+    const label = codes[0] ? codes[0].replace(/^Key/, '').replace(/^Digit/, '') : 'G';
+    this.npcPanel?.setKeyHint(label);
+  }
+
   _saveGameProgress(slot) {
     const ownRec = this.storage.ownRecord();
     const data = {
@@ -1976,6 +2070,7 @@ export class Game {
       return;
     }
     if (this.paused) return;
+    if (this.input.wasPressed('npcRespond')) this.npcInteraction?.requestRespond(); // Phase A3 [G]
     if (this.input.wasPressed('radio')) this._cycleRadio();
     if (this.input.wasPressed('race')) {
       if (this.controller.onFoot) this.hud.showToast('ENTER A VEHICLE FOR TIME TRIAL', 1.6);

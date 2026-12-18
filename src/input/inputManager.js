@@ -18,6 +18,8 @@ export const DEFAULT_BINDINGS = {
   radio: ['KeyN'], // Phase 15: next radio station
   reset: ['KeyR'],
   debug: ['F3'],
+  npcRespond: ['KeyG'], // Phase A3: respond to a nearby main NPC
+  npcTalk: ['KeyV'], // Phase A5: hold-to-talk voice input
 };
 
 const PREVENT_DEFAULT = new Set([
@@ -38,6 +40,7 @@ export class InputManager {
     this.pressed = new Set();
     this.released = new Set();
     this._typed = ''; // rolling letter buffer for typed cheat codes
+    this.inputCapture = false; // Phase A3: true while the NPC response input is open
     this.attached = false;
     this._onKeyDown = this._onKeyDown.bind(this);
     this._onKeyUp = this._onKeyUp.bind(this);
@@ -63,7 +66,28 @@ export class InputManager {
     this.released.clear();
   }
 
+  /**
+   * Phase A3 input-capture mode: while the one-line NPC response box is
+   * open, game movement/action keys must not leak (typing "g" or "w"
+   * into the box must not steer the car). Enabling capture clears any
+   * held keys and the cheat buffer; keyup still clears `down` so nothing
+   * sticks when capture ends.
+   */
+  setInputCapture(on) {
+    this.inputCapture = !!on;
+    if (this.inputCapture) {
+      this.down.clear();
+      this.pressed.clear();
+      this.released.clear();
+      this._typed = '';
+    }
+  }
+
   _onKeyDown(event) {
+    if (this.inputCapture) {
+      if (PREVENT_DEFAULT.has(event.code)) event.preventDefault();
+      return;
+    }
     if (event.repeat) {
       if (PREVENT_DEFAULT.has(event.code)) event.preventDefault();
       return;

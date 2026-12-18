@@ -10,6 +10,7 @@ const KEYBIND_ACTIONS = [
   ['right', 'Steer Right'], ['handbrake', 'Handbrake'], ['nitro', 'Nitro / Run'],
   ['interact', 'Interact / Enter-Exit'], ['radio', 'Radio Next Station'],
   ['race', 'Time Trial'], ['pause', 'Pause'], ['mute', 'Mute'], ['reset', 'Reset Car'],
+  ['npcRespond', 'Respond to NPC'], ['npcTalk', 'Hold to Talk (voice)'], // Phase A3/A5
 ];
 
 const prettyCode = (code) => String(code || '').replace(/^Key/, '').replace(/^Digit/, '').replace('ShiftLeft', 'LShift').replace('ShiftRight', 'RShift');

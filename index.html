@@ -71,6 +71,7 @@
           <span class="reset-line"><span class="key wide">SPACE</span> Handbrake / drift</span>
           <span class="reset-line"><span class="key mini">E</span> Enter / exit vehicle · Use door</span>
           <span class="reset-line"><span class="key mini">R</span> Reset car</span>
+          <span class="reset-line"><span class="key mini">G</span> Respond to NPC · <span class="key mini">V</span> Hold to talk</span>
         </div>
       </div>
 
@@ -145,6 +146,26 @@
         <div id="location-actions"></div>
         <div id="location-message" role="status"></div>
         <button class="shop-btn secondary" id="location-close">Leave (E)</button>
+      </div>
+
+      <!-- Phase A3: AI NPC conversation panel (frosted glass, one exchange) -->
+      <div id="npc-panel" class="npc-panel" hidden>
+        <div class="npc-panel-head">
+          <span id="npc-panel-avatar" class="npc-panel-avatar" aria-hidden="true">?</span>
+          <span class="npc-panel-id">
+            <span id="npc-panel-name" class="npc-panel-name"></span>
+            <span id="npc-panel-role" class="npc-panel-role"></span>
+          </span>
+          <span id="npc-panel-mood" class="npc-panel-mood mood-neutral" title="Mood">neutral</span>
+          <span id="npc-panel-status" class="npc-panel-status"></span>
+        </div>
+        <div id="npc-panel-line" class="npc-panel-line" aria-live="polite"></div>
+        <div id="npc-panel-hint" class="npc-panel-hint"><span id="npc-panel-key" class="key mini">G</span> Respond</div>
+        <div id="npc-panel-input-row" class="npc-panel-input-row" hidden>
+          <input id="npc-panel-input" type="text" maxlength="120" placeholder="Say something… (Enter to send, Esc to cancel)" aria-label="Your response" />
+          <button id="npc-panel-mic" class="npc-panel-mic" type="button" title="Hold to talk">MIC</button>
+        </div>
+        <div id="npc-panel-thinking" class="npc-panel-thinking" hidden aria-label="NPC is thinking">···</div>
       </div>
 
       <div id="race-card" hidden>
