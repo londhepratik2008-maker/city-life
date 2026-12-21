@@ -17,7 +17,7 @@ weather, and a full economy — no engine, no framework, no backend.
 ## Play it
 
 **Fastest way:** open **`CITY-LIFE-standalone.html`** in any modern browser —
-double-click it, no server needed. Everything (code, styles, all 262 images)
+double-click it, no server needed. Everything (code, styles, all 261 images)
 is embedded in that one file (~5.9 MB). Copy it anywhere and it just runs.
 
 **From source** (ES modules need HTTP):
@@ -131,7 +131,8 @@ radio station, key remaps, accessibility toggles) persist separately.
 All bindings are remappable in **Settings** (pause menu), along with volume
 sliders, screen-shake and reduce-flashing toggles, and quality modes.
 Cheats (type while driving): `LEAVEMEALONE` clears wanted, `OHHELLNO` drops
-one star.
+one star, `HIGHWAY` spawns a parked vehicle on the nearest road beside you.
+Your car's top speed is capped at 100 km/h (nitro just gets you there faster).
 
 ## Architecture
 
@@ -154,13 +155,11 @@ node tools/build-single-html.mjs   # writes CITY-LIFE-standalone.html
 
 Headless Node suites cover the whole game — traffic simulation and signals,
 10-minute population runs, NPC behaviour, on-foot gameplay, locations,
-missions, ownership, weather/economy, events, persistence and explosions:
+missions, ownership, weather/economy, events, persistence and explosions.
+All 33 suites run with one command:
 
 ```powershell
-node tests/startup-test.mjs
-npx mocha tests/living-city-test.mjs
-node tests/phase9-missions-test.mjs
-# …and 17 more in tests/
+npm test               # runs every suite in tests/ (game + AI NPC)
 ```
 
 ## Known limitations
@@ -184,7 +183,8 @@ node tests/phase9-missions-test.mjs
 
 Five named NPCs — **Maya** (paramedic, hospital), **Arjun** (street
 vendor, market), **Sofia** (tourist, beach), **Tomas** (mechanic,
-garage), **Diego** (police officer, station) — notice the player first
+garage), **Diego** (police officer, station) — each wearing their own
+named character sheet (only they spawn with those faces) — notice the player first
 (emote bubble), then react in a frosted-glass panel (bottom-right, game
 visible behind it). Press `G`, give one typed or spoken line, and they
 reply in character with a mood — remembering trust, past chats and what
@@ -201,7 +201,7 @@ Browser game (src/ai/)                 Node server (server/server.mjs)
                   trust_delta, …}        fallback lines if anything fails
 ```
 
-Setup (Node 18+, no dependencies to install):
+Setup (Node 22+, no dependencies to install):
 
 ```powershell
 cp .env.example .env   # add GEMINI_API_KEY from Google AI Studio
@@ -213,7 +213,7 @@ npm test               # every suite (game + AI, Gemini mocked in tests)
 - **Controls:** approach a main NPC (gold minimap marker) → `G` respond
   (remappable) → type or **hold `V`** → `Enter` sends, `Esc` cancels.
 - **Safety/resilience:** key server-side only; player text is untrusted
-  data in the prompt; 6 s timeouts, per-minute/per-day caps, one retry;
+  data in the prompt; 10 s client timeout, per-minute/per-day caps, one retry;
   standalone/no-server play falls back to local lines (`AI FALLBACK`).
 - **Voice:** hold `V`/MIC to talk (Chrome/Edge recognition), NPCs speak
   back in distinct voices (Settings: voice input, TTS, volume, auto-send).

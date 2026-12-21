@@ -41,7 +41,7 @@
 ## Phase A0: Backend and Gemini Proxy ✅
 
 - [x] Server starts with `.env` configured
-- [x] `npm test` passes (31/31 suites)
+- [x] `npm test` passes (33/33 suites)
 - [x] No existing test deleted or weakened
 - [x] Game starts, standalone builds on double-click
 - [x] Server off → on: no crashes
@@ -260,5 +260,5 @@
 Pick a clean machine/browser profile and run the demo from the README. If it works without any help, it's ready.
 
 ---
-**Last verified:** All 31/31 test suites pass
+**Last verified:** All 33/33 test suites pass
 **Status:** Ready for hackathon submission

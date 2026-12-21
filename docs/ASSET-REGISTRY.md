@@ -36,7 +36,7 @@ warehouse (75 live), factory, tower, glass, office, venue — incl. **cinema**
 | TEX-32DUP | same 128 names | `ASSETS/32px/` | PNG RGB | 32×32 | Opaque | identical | REMOVED in cleanup (byte-identical duplicate of TEX-32) | — |
 | TEX-64 | same 128 names | `ASSETS/64px/` | PNG RGB | 64×64 | Opaque | 8×16 | REMOVED in cleanup (unused; manifest uses TEX-32) | — |
 | TEX-ATL32 | `atlas_32px_16x8.png` | `ASSETS/atlas/` (+ identical copy in `ASSETS/tilesets/`) | PNG RGBA | 512×256 | Alpha present | 16×8 atlas | REMOVED in cleanup (unused) | — |
-| TEX-ATL64 | `atlas_64px_16x8.png` | `ASSETS/atlas/` | PNG RGBA | 1024×512 | Alpha present | 16×8 atlas | Unused | — |
+| TEX-ATL64 | `atlas_64px_16x8.png` | `ASSETS/atlas/` | PNG RGBA | 1024×512 | Alpha present | 16×8 atlas | REMOVED in cleanup (unused) | — |
 | TEX-PREV | 256 files (128²×128 + 256²×128) | `ASSETS/preview_4x/` | PNG RGB | 128/256 | Opaque | previews | REMOVED in cleanup (derived previews) | — |
 
 ## BLD — buildings (procedural; no building PNGs exist)
@@ -75,7 +75,7 @@ tree/palm/car/truck/boat exist but are unused while loaded sprites exist.
 
 ## VEH — vehicles (single top-down sprites, rotated by renderer; no frame animation)
 
-57 files in `ASSETS/sprites/vehicles/`, all PNG RGBA 25×54…98×94, real alpha
+56 files in `ASSETS/sprites/vehicles/` (suv_black removed in cleanup), all PNG RGBA 25×54…98×94, real alpha
 (0–255), manifest-loaded as `veh_<name>`:
 `airliner_white, airliner_white2, biplane_yellow, biplane_yellow2, buggy_black,
 buggy_green, buggy_orange, bus_blue, classic_blue, classic_cream, classic_green,
@@ -142,7 +142,7 @@ TRN-* above; the rest remain reference). Rail art is horizontal-straight only:
 - AUD: **no audio files exist anywhere in the repo.** All audio is procedural
   WebAudio (`engineAudio`, `ambientAudio`, `radioManager` sequencer).
 - SRC: `ASSETS/images/`, `ASSETS/source-images/` and the `ASSETS/32px/` duplicate pack were removed in the cleanup (packed atlas in `fx/` is the used version).
-  `ASSETS/__MACOSX/`, `desktop.ini` files — junk, ignore.
+  `ASSETS/__MACOSX/` and `desktop.ini` junk files are gitignored (never committed) — junk, ignore.
 
 ## AI-NPC / hackathon additions (Phase A0-A6, procedural — no new files)
 
