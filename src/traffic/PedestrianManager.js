@@ -7,6 +7,17 @@ import {
 } from '../npcs/NpcCatalog.js';
 import { MAIN_NPCS, resolveHomeSpot, profileTraits } from '../ai/npcProfiles.js';
 
+/** The five named main-NPC sheets (Maya/Arjun/Sofia/Tomas/Diego.png) are
+ *  reserved for the API-chat mains ONLY: ambient pedestrians never spawn
+ *  with their appearances or names, so a main NPC's face is never
+ *  duplicated by a random background ped. */
+const MAIN_APPEARANCES = new Set(MAIN_NPCS.map((p) => p.appearance));
+const AMBIENT_APPEARANCES = Array.from({ length: NPC_APPEARANCE_COUNT }, (_, i) => i)
+  .filter((i) => !MAIN_APPEARANCES.has(i));
+const AMBIENT_FIRST_NAMES = NPC_FIRST_NAMES.filter(
+  (n) => !MAIN_NPCS.some((p) => p.name === n) && n !== 'Tomás',
+);
+
 /**
  * PedestrianManager — sidewalk NPC population (Phase 5 core, Phase 6
  * intelligence layer in World Completion).
@@ -164,11 +175,11 @@ export class PedestrianManager {
   }
 
   _resetIdentity(ped, tx, ty) {
-    ped.appearance = Math.floor(Math.random() * NPC_APPEARANCE_COUNT);
+    ped.appearance = AMBIENT_APPEARANCES[Math.floor(Math.random() * AMBIENT_APPEARANCES.length)];
     ped.spriteKey = npcSpriteKey(ped.appearance);
     ped._img = null; // renderer sprite cache (invalidated on reuse)
     ped._imgKey = null;
-    ped.name = NPC_FIRST_NAMES[Math.floor(Math.random() * NPC_FIRST_NAMES.length)];
+    ped.name = AMBIENT_FIRST_NAMES[Math.floor(Math.random() * AMBIENT_FIRST_NAMES.length)];
     ped.role = NPC_ROLES[ped.appearance % NPC_ROLES.length];
     ped.personality = PERSONALITY_NAMES[Math.floor(Math.random() * PERSONALITY_NAMES.length)];
     const traits = PERSONALITIES[ped.personality];

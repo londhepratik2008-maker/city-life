@@ -65,12 +65,24 @@ const vehicleMap = (names, prefix) =>
 // Sliced by tools/slice-character-sheets.py from the supplied player/NPC
 // JPG sheets: 192x256 PNGs, 4 walk frames x 4 directions (down, left,
 // right, up), 48x64 cells. Player (1) + NPC appearances (36).
+//
+// The five main (API-chat) NPCs have their own named sheets, renamed in
+// ASSETS/sprites/characters/ and reserved for them ONLY (ambient peds
+// never spawn with these appearances — see PedestrianManager):
+//   Maya=npc_04 sheet, Arjun=npc_01, Sofia=npc_10, Tomas=npc_05, Diego=npc_22
+const MAIN_CHARACTER_SHEETS = {
+  char_npc_01: 'ASSETS/sprites/characters/Arjun.png',
+  char_npc_04: 'ASSETS/sprites/characters/Maya.png',
+  char_npc_05: 'ASSETS/sprites/characters/Tomas.png',
+  char_npc_10: 'ASSETS/sprites/characters/Sofia.png',
+  char_npc_22: 'ASSETS/sprites/characters/Diego.png',
+};
 const CHARACTER_MAP = {
   char_player: 'ASSETS/sprites/characters/player.png',
   ...Object.fromEntries(
     Array.from({ length: 36 }, (_, i) => {
       const id = `char_npc_${String(i).padStart(2, '0')}`;
-      return [id, `ASSETS/sprites/characters/npc_${String(i).padStart(2, '0')}.png`];
+      return [id, MAIN_CHARACTER_SHEETS[id] ?? `ASSETS/sprites/characters/npc_${String(i).padStart(2, '0')}.png`];
     }),
   ),
 };

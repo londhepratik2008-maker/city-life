@@ -52,7 +52,7 @@ export class NpcAiService {
   constructor(opts = {}) {
     this.fetchFn = opts.fetchFn || ((...args) => fetch(...args));
     this.baseUrl = opts.baseUrl || '';
-    this.timeoutMs = opts.timeoutMs || 6000;
+    this.timeoutMs = opts.timeoutMs || 10000;
     this.maxPerMinute = opts.maxPerMinute || 10;
     this.memory = opts.memory || null;
     this.now = opts.now || (() => Date.now());
@@ -63,6 +63,7 @@ export class NpcAiService {
     this.serverMode = null; // 'live' | 'mock' once probed
     this.serverModel = null;
     this.reachable = false;
+    this._lastSource = null; // source of the most recent reply: 'gemini' | 'mock' | 'fallback'
     this._minuteStamps = []; // ms timestamps of server requests
     this._dayKey = null;
     this._todayCount = 0;
@@ -100,8 +101,11 @@ export class NpcAiService {
     this._cache.set(key, { reply: { ...reply }, atMs: this.now() });
   }
 
-  /** 'live' | 'mock' | 'fallback' — what the panel status line shows. */
+  /** 'live' | 'mock' | 'fallback' — what the panel/HUD status shows.
+   *  Reflects the LAST reply's source, so a fallback line is never labelled
+   *  AI LIVE (the two systems must not appear to clash in the UI). */
   get status() {
+    if (this._lastSource === AI_SOURCE.FALLBACK) return 'fallback';
     if (!this.reachable) return 'fallback';
     return this.serverMode === 'live' ? 'live' : 'mock';
   }
@@ -109,7 +113,9 @@ export class NpcAiService {
   statusLabel() {
     if (this.status === 'live') return `AI LIVE${this.serverModel ? ` · ${this.serverModel}` : ''}`;
     if (this.status === 'mock') return 'AI MOCK · offline demo';
-    return 'AI FALLBACK · no server';
+    return this._lastSource === AI_SOURCE.FALLBACK
+      ? 'AI FALLBACK · local lines'
+      : 'AI FALLBACK · no server';
   }
 
   /** Requests made today (client counter) + the configured daily cap. */
@@ -171,6 +177,14 @@ export class NpcAiService {
     return this.probe();
   }
 
+  /** A real request failed: forget the cached probe so the NEXT request
+   *  re-checks /api/health (recovers automatically when the server returns,
+   *  and the status flips to FALLBACK immediately instead of claiming LIVE). */
+  _markUnreachable() {
+    this.reachable = false;
+    this._probed = false;
+  }
+
   async #fetchWithTimeout(url, options = {}) {
     let signal = options.signal;
     let timer = null;
@@ -222,12 +236,13 @@ export class NpcAiService {
       const fallbackMood = memSnap.mood || profile?.baselineMood || 'neutral';
       const fallback = () => {
         if (mode === 'compact') return null;
+        this._lastSource = AI_SOURCE.FALLBACK;
         const r = this.fallbackReply(profile?.personality || 'calm', context, fallbackMood);
         return { ...r, source: AI_SOURCE.FALLBACK };
       };
       const cacheKey = this._cacheKey(npcId, mode, playerText, context, memSnap);
       const cached = this._cacheGet(cacheKey);
-      if (cached) return cached;
+      if (cached) { this._lastSource = cached.source || null; return cached; }
       const reachable = await this.probe();
       if (!reachable) return fallback();
       this.#rollDay();
@@ -245,16 +260,24 @@ export class NpcAiService {
           }),
         });
       } catch {
+        if (mode !== 'compact') this._markUnreachable();
         return fallback();
       }
-      if (!res || !res.ok) return fallback();
+      if (!res || !res.ok) {
+        if (mode !== 'compact') this._markUnreachable();
+        return fallback();
+      }
       let json;
       try { json = await res.json(); } catch { return fallback(); }
       const validated = mode === 'compact'
         ? validateCompactClient(json?.reply, fallbackMood)
         : validateClientReply(json?.reply, fallbackMood);
-      if (!validated) return fallback();
+      if (!validated) {
+        if (mode !== 'compact') this._markUnreachable();
+        return fallback();
+      }
       const sourced = { ...validated, source: json.source === 'mock' ? AI_SOURCE.MOCK : AI_SOURCE.GEMINI };
+      this._lastSource = sourced.source;
       this._cachePut(cacheKey, sourced);
       return sourced;
     };

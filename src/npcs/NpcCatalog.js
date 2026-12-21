@@ -13,10 +13,13 @@ export const NPC_APPEARANCE_COUNT = 36;
 // Identified from total_npc.jpg (9 cols x 4 rows of front portraits):
 // column N of that grid = column_N_animation.jpg, rows top-to-bottom =
 // top-left, top-right, bottom-left, bottom-right quadrants = npc_N*4+0..3.
+// Indices 4/10 carry the main-NPC roles (Maya the paramedic sheet is
+// npc_04, Sofia the tourist sheet is npc_10 — renamed sheets, see
+// assetManifest MAIN_CHARACTER_SHEETS); 0/2 hold the swapped ambient roles.
 export const NPC_ROLES = [
-  'paramedic', 'street vendor', 'tourist', 'skater',        // column_1
-  'doctor', 'mechanic', 'beachgoer', 'elderly resident',    // column_2
-  'firefighter', 'businesswoman', 'beachgoer', 'elderly resident', // column_3
+  'doctor', 'street vendor', 'beachgoer', 'skater',        // column_1 (0/2 swapped with Maya/Sofia mains)
+  'paramedic', 'mechanic', 'beachgoer', 'elderly resident',    // column_2 (4 = Maya, main NPC)
+  'firefighter', 'businesswoman', 'tourist', 'elderly resident', // column_3 (10 = Sofia, main NPC)
   'soldier', 'police officer', 'tourist', 'punk',           // column_4
   'soldier', 'construction worker', 'jogger', 'delivery rider', // column_5
   'hoodie youth', 'businessman', 'police officer', 'security guard', // column_6

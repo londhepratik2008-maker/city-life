@@ -1,4 +1,5 @@
 import { formatLapTime } from '../gameplay/raceManager.js';
+import { CONFIG } from '../core/config.js';
 
 /**
  * HUD controller: location chip, district banner, speedometer, minimap, FPS
@@ -179,12 +180,14 @@ export class HUD {
       if (this.speedNumber) {
         this.speedNumber.textContent = String(kmh);
         // Visual shift with speed: number turns hot near the top end.
-        this.speedNumber.style.color = kmh >= 150 ? '#ff7a66' : kmh >= 110 ? '#ffd23c' : '';
+        this.speedNumber.style.color = kmh >= 100 ? '#ff7a66' : kmh >= 90 ? '#ffd23c' : '';
       }
     }
     // Speed bar: fill fraction + colour ramp green -> amber -> red.
+    // Full bar = the player's top speed cap (100 km/h), not an arbitrary 600.
     if (this.speedFill) {
-      const frac = Math.max(0, Math.min(1, Math.abs(player.speed) / 600));
+      const maxSpeedPx = CONFIG.physics.engine.hardMaxSpeed ?? 600;
+      const frac = Math.max(0, Math.min(1, Math.abs(player.speed) / maxSpeedPx));
       const pct = Math.round(frac * 100);
       if (pct !== this._displaySpeedPct) {
         this._displaySpeedPct = pct;

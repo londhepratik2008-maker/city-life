@@ -138,6 +138,9 @@ export class Game {
           }
           ped.aiEmote = 'speech';
           this.npcSounds?.playPop();
+          // Open the panel in its thinking state right away: one chat box,
+          // one flow (thinking -> live/fallback line), never an empty gap.
+          this.npcPanel?.showThinking();
         },
         onShow: ({ profile, reply }) => {
           this.moodSystem?.noteReply(profile.id, profile, reply, this.elapsed || 0);

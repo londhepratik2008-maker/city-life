@@ -5,10 +5,11 @@
  * keeps a minimal persona copy for prompt building — keep the two in sync).
  *
  * Appearance indices map onto the existing character sheets via
- * NPC_ROLES (src/npcs/NpcCatalog.js): 0 paramedic, 1 street vendor,
- * 2 tourist, 5 mechanic, 13 police officer. The catalog's first-name
- * list already matches (Maya/Arjun/Sofia/Tomas-index-5 is the mechanic
- * sheet, Diego at 13).
+ * NPC_ROLES (src/npcs/NpcCatalog.js): 4 paramedic, 1 street vendor,
+ * 10 tourist, 5 mechanic, 22 police officer. These five sheets were
+ * renamed to Maya/Arjun/Sofia/Tomas/Diego.png in ASSETS/sprites/
+ * characters/ and are reserved for the mains only — ambient peds never
+ * spawn with them (PedestrianManager excludes the main appearances).
  */
 import { PERSONALITIES } from '../npcs/NpcCatalog.js';
 
@@ -25,7 +26,7 @@ export const MAIN_NPCS = Object.freeze([
     id: 'maya',
     name: 'Maya',
     role: 'paramedic',
-    appearance: 0,
+    appearance: 4,
     personality: 'calm',
     backstory: 'Maya is a paramedic who covers the city hospital beat and half the downtown streets. '
       + 'She rides bikes, stitches scrapes, and jokes at the worst moments to keep people calm. '
@@ -75,7 +76,7 @@ export const MAIN_NPCS = Object.freeze([
     id: 'sofia',
     name: 'Sofia',
     role: 'tourist',
-    appearance: 2,
+    appearance: 10,
     personality: 'curious',
     backstory: 'Sofia is visiting the city for the first time with a camera, a transit map she does not '
       + 'quite trust, and endless questions. She is making a travel vlog and gets genuinely excited by '
@@ -125,7 +126,7 @@ export const MAIN_NPCS = Object.freeze([
     id: 'diego',
     name: 'Diego',
     role: 'police officer',
-    appearance: 13,
+    appearance: 22,
     personality: 'hurried',
     backstory: 'Diego is a patrol officer who works the downtown beat and keeps a mental ledger of '
       + 'every driver he has warned. He respects honesty and calm, and he has very little patience '

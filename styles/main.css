@@ -353,13 +353,15 @@ body {
   z-index: 5;
   width: 170px;
   padding: 10px 14px 11px;
-  background: var(--panel);
+  background: linear-gradient(160deg, rgba(30, 38, 52, 0.72), rgba(12, 16, 24, 0.78));
   border: 1px solid var(--panel-line);
   border-right: 3px solid var(--accent);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+  border-radius: 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 22px rgba(0, 0, 0, 0.38);
   text-align: right;
   pointer-events: none;
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
 }
 
 .speed-label {
@@ -1212,19 +1214,19 @@ body {
    speedometer. Frosted glass: the game stays visible behind it. */
 #npc-panel {
   position: absolute;
-  right: 18px;
-  bottom: 182px;
+  right: 16px;
+  bottom: 178px;
   z-index: 20;
-  width: min(360px, calc(100vw - 36px));
-  padding: 12px 14px 11px;
+  width: min(308px, calc(100vw - 28px));
+  padding: 9px 11px 8px;
   color: #f4f7fa;
-  background: rgba(15, 20, 30, 0.35);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 14px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+  background: linear-gradient(160deg, rgba(30, 38, 52, 0.5), rgba(12, 16, 24, 0.42));
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 22px rgba(0, 0, 0, 0.38);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
   opacity: 0;
-  transform: translateY(10px);
+  transform: translateY(8px);
   transition: opacity 0.22s ease, transform 0.22s ease;
   pointer-events: none;
 }
@@ -1237,7 +1239,7 @@ body {
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
   #npc-panel {
-    background: rgba(15, 20, 30, 0.35);
+    background: linear-gradient(160deg, rgba(30, 38, 52, 0.5), rgba(12, 16, 24, 0.42));
     backdrop-filter: blur(14px) saturate(140%);
     -webkit-backdrop-filter: blur(14px) saturate(140%);
   }
@@ -1258,21 +1260,21 @@ body {
 .npc-panel-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
+  gap: 7px;
+  margin-bottom: 5px;
 }
 
 .npc-panel-avatar {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   flex: 0 0 auto;
   border-radius: 50%;
   background: rgba(255, 214, 74, 0.9);
   color: #22252b;
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 800;
   text-shadow: none;
 }
@@ -1285,14 +1287,14 @@ body {
 }
 
 .npc-panel-name {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 800;
   letter-spacing: 0.02em;
 }
 
 .npc-panel-role {
-  font-size: 11px;
-  letter-spacing: 0.08em;
+  font-size: 10px;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: rgba(244, 247, 250, 0.72);
 }
@@ -1336,14 +1338,17 @@ body {
 }
 
 .npc-panel-line {
-  font-size: 15px;
-  line-height: 1.35;
+  font-size: 13px;
+  line-height: 1.42;
   font-weight: 600;
+  max-height: 86px;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .npc-panel-hint {
-  margin-top: 8px;
-  font-size: 12px;
+  margin-top: 6px;
+  font-size: 11px;
   color: rgba(244, 247, 250, 0.85);
   display: flex;
   align-items: center;
@@ -1351,21 +1356,21 @@ body {
 }
 
 .npc-panel-input-row {
-  margin-top: 9px;
+  margin-top: 7px;
   display: flex;
-  gap: 7px;
+  gap: 6px;
 }
 
 #npc-panel-input {
   flex: 1;
   min-width: 0;
-  padding: 7px 10px;
+  padding: 6px 9px;
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   color: #f4f7fa;
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.3);
-  border-radius: 9px;
+  border-radius: 8px;
   outline: none;
 }
 
@@ -1376,15 +1381,15 @@ body {
 
 .npc-panel-mic {
   flex: 0 0 auto;
-  padding: 7px 10px;
+  padding: 6px 8px;
   font: inherit;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.06em;
   color: #f4f7fa;
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.3);
-  border-radius: 9px;
+  border-radius: 8px;
   cursor: pointer;
 }
 
@@ -1394,8 +1399,8 @@ body {
 }
 
 .npc-panel-thinking {
-  margin-top: 6px;
-  font-size: 16px;
+  margin-top: 4px;
+  font-size: 13px;
   letter-spacing: 0.3em;
   color: rgba(244, 247, 250, 0.75);
   animation: npc-panel-pulse 1s ease-in-out infinite;

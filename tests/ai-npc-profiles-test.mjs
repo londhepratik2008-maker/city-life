@@ -23,8 +23,8 @@ const ts = world.tileSize;
 {
   check('profiles: exactly the five named NPCs', MAIN_NPCS.length === 5, MAIN_NPCS.map((p) => p.id).join(','));
   const expected = {
-    maya: [0, 'paramedic', 'calm'], arjun: [1, 'street vendor', 'friendly'],
-    sofia: [2, 'tourist', 'curious'], tomas: [5, 'mechanic', 'reserved'], diego: [13, 'police officer', 'hurried'],
+    maya: [4, 'paramedic', 'calm'], arjun: [1, 'street vendor', 'friendly'],
+    sofia: [10, 'tourist', 'curious'], tomas: [5, 'mechanic', 'reserved'], diego: [22, 'police officer', 'hurried'],
   };
   for (const p of MAIN_NPCS) {
     const [appearance, role, personality] = expected[p.id];
@@ -76,6 +76,14 @@ const pm = new PedestrianManager(world, { max: 48 });
   // ensureMainNpcs is idempotent
   pm.ensureMainNpcs();
   check('placement: ensureMainNpcs never duplicates', pm.mainNpcs().length === 5);
+  // Reserved named sheets: only the five mains may wear them.
+  const mainApps = new Set(MAIN_NPCS.map((p) => p.appearance));
+  const ambientWearingMain = pm.active.filter((p) => !p.isMainNpc && mainApps.has(p.appearance));
+  check('reserved sheets: no ambient ped uses a main appearance', ambientWearingMain.length === 0,
+    ambientWearingMain.map((p) => `${p.name}#${p.appearance}`).join(','));
+  const ambientNamedMain = pm.active.filter((p) => !p.isMainNpc && MAIN_NPCS.some((m) => m.name === p.name));
+  check('reserved sheets: no ambient ped uses a main name', ambientNamedMain.length === 0,
+    ambientNamedMain.map((p) => p.name).join(','));
 }
 
 /* ---- proximity detector ---- */

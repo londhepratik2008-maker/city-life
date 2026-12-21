@@ -165,8 +165,12 @@ export class NpcPanel {
     this._restartFade();
   }
 
-  /** Thinking indicator while Gemini/the server is answering. */
+  /** Thinking indicator while Gemini/the server is answering. Opens the
+   *  panel if needed (reaction trigger fires before any line exists). */
   showThinking() {
+    if (!this.root) return;
+    this.root.hidden = false;
+    this.root.classList.add('visible');
     if (this.thinkingEl) this.thinkingEl.hidden = false;
     if (this.hintEl) this.hintEl.hidden = true;
     this._clearFade();
