@@ -34,7 +34,8 @@ const treeSet = () => {
 };
 
 /* ---------------------------------------------------- Phase 6 vehicle pack */
-// Ground cars (40) and aircraft (16) sliced from the supplied sprite sheets.
+// Ground cars (40; suv_black removed with its deleted asset) and aircraft (16)
+// sliced from the supplied sprite sheets.
 const GROUND_SPRITES = [
   'sport_red', 'classic_green', 'truck_olive', 'sport_blue',
   'sport_yellow', 'muscle_orange', 'police_cruiser', 'sedan_silver',
@@ -45,7 +46,7 @@ const GROUND_SPRITES = [
   'classic_blue', 'sport_green', 'police_interceptor', 'sport_lime2',
   'pickup_rust', 'sedan_dark', 'classic_cream', 'police_suv',
   'classic_purple', 'sedan_solar', 'super_yellow', 'pickup_green',
-  'sport_copper', 'sedan_black', 'buggy_green', 'suv_black',
+  'sport_copper', 'sedan_black', 'buggy_green',
   'bus_blue', // Classic Expansion: route bus sliced from ASSETS/vehicles/bus.png
 ];
 

@@ -33,11 +33,11 @@ warehouse (75 live), factory, tower, glass, office, venue — incl. **cinema**
 | Asset ID | Filename / pattern | Dir | Format | Dims | Transparency | Layout | Usage | Placement |
 |---|---|---|---|---|---|---|---|---|
 | TEX-32 | `{brick,dirt,grass,metal,sand,stone,water,wood}_{01..16}.png` (128 files) | `ASSETS/textures/32px/<cat>/` | PNG RGB | 32×32 each | Opaque (seamless) | 8 categories × 16 | **In use** (manifest) ground/roofs | 1 tile each |
-| TEX-32DUP | same 128 names | `ASSETS/32px/` | PNG RGB | 32×32 | Opaque | identical | Unused duplicate (MD5-verified = TEX-32) | — |
-| TEX-64 | same 128 names | `ASSETS/64px/` | PNG RGB | 64×64 | Opaque | 8×16 | Unused (HiDPI source) | — |
-| TEX-ATL32 | `atlas_32px_16x8.png` | `ASSETS/atlas/` (+ identical copy in `ASSETS/tilesets/`) | PNG RGBA | 512×256 | Alpha present | 16×8 atlas | Unused by manifest | — |
+| TEX-32DUP | same 128 names | `ASSETS/32px/` | PNG RGB | 32×32 | Opaque | identical | REMOVED in cleanup (byte-identical duplicate of TEX-32) | — |
+| TEX-64 | same 128 names | `ASSETS/64px/` | PNG RGB | 64×64 | Opaque | 8×16 | REMOVED in cleanup (unused; manifest uses TEX-32) | — |
+| TEX-ATL32 | `atlas_32px_16x8.png` | `ASSETS/atlas/` (+ identical copy in `ASSETS/tilesets/`) | PNG RGBA | 512×256 | Alpha present | 16×8 atlas | REMOVED in cleanup (unused) | — |
 | TEX-ATL64 | `atlas_64px_16x8.png` | `ASSETS/atlas/` | PNG RGBA | 1024×512 | Alpha present | 16×8 atlas | Unused | — |
-| TEX-PREV | 256 files (128²×128 + 256²×128) | `ASSETS/preview_4x/` | PNG RGB | 128/256 | Opaque | previews | Archival only | — |
+| TEX-PREV | 256 files (128²×128 + 256²×128) | `ASSETS/preview_4x/` | PNG RGB | 128/256 | Opaque | previews | REMOVED in cleanup (derived previews) | — |
 
 ## BLD — buildings (procedural; no building PNGs exist)
 
@@ -86,12 +86,12 @@ plane_fighter_ww2, plane_twin_orange, plane_twin_teal, police_cruiser,
 police_interceptor, police_suv, roadster_silver, sedan_black, sedan_dark,
 sedan_silver, sedan_solar, sport_blue, sport_copper, sport_green, sport_lime,
 sport_lime2, sport_orange, sport_pink, sport_purple, sport_red, sport_yellow,
-super_lime, super_white, super_yellow, suv_black, taxi_yellow, truck_olive,
-van_maroon, van_white` (41 ground incl. `taxi_yellow` 28×54 and the sliced
-`bus_blue` 40×84, + 16 air = 57 files).
+super_lime, super_white, super_yellow, taxi_yellow, truck_olive,
+van_maroon, van_white` (40 ground incl. `taxi_yellow` 28×54 and the sliced
+`bus_blue` 40×84, + 16 air = 56 files; `suv_black` removed — asset deleted).
 Footprint dims come from `vehicleCatalog.js` (car 11×21 … bus 16×36 half-extents).
 Legacy `ASSETS/sprites/{car_blue,car_gray,car_teal,car_white,car_yellow,truck,boat}.png`
-exist but are **not** in the manifest/never drawn. `player_car.png` (32×52 RGBA) is in use.
+were removed in the cleanup (never in manifest, never drawn). `player_car.png` (32×52 RGBA) is in use.
 
 ## CHR — characters
 
@@ -106,10 +106,10 @@ exist but are **not** in the manifest/never drawn. `player_car.png` (32×52 RGBA
 
 | Asset ID | Files | Format/Dims | Transparency | Usage |
 |---|---|---|---|---|
-| NAT-TREE | `sprites/trees-blackland/` 128 PNGs (32 trees × 4 size tiers: 72×65, 55×50, 35×32, 15×14) | PNG RGBA | Real alpha | 32 manifest-loaded (`treeSet()`), 1,014 props live |
+| NAT-TREE | `sprites/trees-blackland/` 32 PNGs (8 trees × 4 size tiers: 72×65, 55×50, 35×32, 15×14) | PNG RGBA | Real alpha | 32 manifest-loaded (`treeSet()`), 1,014 props live |
 | NAT-PALM | `sprites/palm_a.png`, `palm_b.png` (64×96) | PNG RGBA | Real alpha | In use (43 live) |
 | NAT-BEACH | `beach/spr_Beach.png` 480×896 | PNG RGBA | Opaque (255) | In use, shoreline strip |
-| NAT-BUSH | `trees_and_bushes_pack/trees-and-bushes.png` + duplicate `sprites/trees_and_bushes.png` (288×160) | PNG RGB | None (opaque sheet) | Unused sheet (+ .psd source) |
+| NAT-BUSH | `trees_and_bushes_pack/trees-and-bushes.png` + duplicate `sprites/trees_and_bushes.png` (288×160) | PNG RGB | None (opaque sheet) | REMOVED in cleanup (unused sheet + duplicate) |
 
 ## TRN — rail/transit derivatives (processed, in use)
 
@@ -119,7 +119,7 @@ exist but are **not** in the manifest/never drawn. `player_car.png` (32×52 RGBA
 | TRN-BUS | `sprites/vehicles/bus_blue.png` (see VEH) | PNG RGBA 40×84 | Real alpha | `veh_bus_blue` |
 | TRN-COIN | `sprites/collectibles/coin_sheet.png` | PNG RGBA 448×56 | Real alpha | 8 cells ×56px spin; collectible renderer |
 | TRN-RAIL | *(procedural)* `tileFactory.createRailTrack/createRailCrossing` | canvas 32×32 | n/a | RAIL tiles + road variant-7 crossings |
-| TRN-LOGOS | `ui/logos/{vibe_fm,rock_fm,classic_fm,news_radio,hitz_fm,now_playing}.png` | PNG RGB ~138×94 | Opaque plaques | Stored; not yet rendered in HUD |
+| TRN-LOGOS | `ui/logos/{vibe_fm,rock_fm,classic_fm,news_radio,hitz_fm,now_playing}.png` | PNG RGB ~138×94 | Opaque plaques | REMOVED in cleanup (stored, never rendered) |
 
 ## REF — reference panels (NOT placeable directly: RGB, no alpha, panel bg + labels)
 
@@ -127,10 +127,6 @@ exist but are **not** in the manifest/never drawn. `player_car.png` (32×52 RGBA
 `ASSETS/infrastructure/{bus-stop,trains,railway,stations,subway}.png`
 (471×270, 540×250, 393×250, 507×244, 526×244) ·
 `ASSETS/lighting/day-night.png` (444×250, lamps/neon/lit windows) ·
-`ASSETS/ui/radio.png` (473×250) ·
-`ASSETS/collectibles/{collectables_1,collectable_2,collectibles-panel}.png`
-(RGBA but alpha 255–255 opaque cards; 588×517, 722×521, 470×270) ·
-`ASSETS/sprite-sheets/assetfile.png` (1916×821 master) ·
 `ASSETS/interiors/home-interiors.png` (835×244) ·
 `ASSETS/buildings/buildings-infrastructure-reference.jpg` (1344×756) + 25 crops
 (124×84…514×132, miniature interior studies).
@@ -145,8 +141,7 @@ TRN-* above; the rest remain reference). Rail art is horizontal-straight only:
   teleporter) present but unused at runtime.
 - AUD: **no audio files exist anywhere in the repo.** All audio is procedural
   WebAudio (`engineAudio`, `ambientAudio`, `radioManager` sequencer).
-- SRC: `ASSETS/images/` 384 PNG source frames (explosion/hit/muzzle/rocket),
-  `ASSETS/source-images/` 5 JPEGs, `ASSETS/32px/` duplicate pack — archival.
+- SRC: `ASSETS/images/`, `ASSETS/source-images/` and the `ASSETS/32px/` duplicate pack were removed in the cleanup (packed atlas in `fx/` is the used version).
   `ASSETS/__MACOSX/`, `desktop.ini` files — junk, ignore.
 
 ## AI-NPC / hackathon additions (Phase A0-A6, procedural — no new files)

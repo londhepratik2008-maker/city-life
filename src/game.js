@@ -91,6 +91,11 @@ export class Game {
     // glass panel. One wiring point: everything NPC-AI flows through
     // these three objects; the rest of Game only feeds snapshots.
     this.npcAiService = new NpcAiService({ memory: this.npcMemory });
+    // Probe /api/health at boot (fire-and-forget) so the HUD chip + panel
+    // status are truthful from the first frame on the server build, instead
+    // of showing FALLBACK until the first chat request. In the standalone
+    // file:// build this fails fast and stays FALLBACK, as designed.
+    void this.npcAiService.probe();
     this.moodSystem = new MoodSystem(this.npcMemory); // Phase A4
     // Phase A5: voice in/out. Callbacks only fire at runtime (after the
     // panel/interaction exist below), so referencing them is safe here.

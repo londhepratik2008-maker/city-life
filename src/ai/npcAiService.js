@@ -149,6 +149,14 @@ export class NpcAiService {
   async probe() {
     if (this._probed) return this.reachable;
     if (this._probePromise) return this._probePromise;
+    // Standalone build (file:// or any non-http origin): there is no server
+    // origin to probe — stay in fallback mode without firing a doomed fetch
+    // (keeps the console clean).
+    if (typeof location !== 'undefined' && location.protocol !== 'http:' && location.protocol !== 'https:') {
+      this._probed = true;
+      this.reachable = false;
+      return false;
+    }
     this._probePromise = (async () => {
       try {
         const res = await this.#fetchWithTimeout(`${this.baseUrl}/api/health`);

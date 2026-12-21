@@ -86,7 +86,7 @@ export const GROUND_TYPES = {
   sport_copper: g('sport_copper', 'sport', { mass: 0.9, maxSpeed: 117, acceleration: 258, brake: 518, turnRate: 3.3, dim: 'sport', weight: 5 }),
   sedan_black: g('sedan_black', 'sedan', { mass: 1.0, maxSpeed: 101, acceleration: 186, brake: 436, turnRate: 2.85, weight: 10 }),
   buggy_green: g('buggy_green', 'buggy', { mass: 0.95, maxSpeed: 114, acceleration: 245, brake: 505, turnRate: 3.35, dim: 'buggy', weight: 2 }),
-  suv_black: g('suv_black', 'suv', { mass: 1.75, maxSpeed: 108, acceleration: 205, brake: 470, turnRate: 2.6, dim: 'long', weight: 6 }),
+  // (suv_black removed: its sprite asset was deleted — see ASSET-REGISTRY)
   // Classic Expansion route bus: weight 0 — never randomly spawned; BusRouteManager places it.
   bus_blue: g('bus_blue', 'bus', { mass: 3.2, maxSpeed: 62, acceleration: 90, brake: 340, turnRate: 1.6, dim: 'bus', weight: 0 }),
 };

@@ -32,8 +32,9 @@ const check = (name, cond, extra = '') => {
 };
 
 /* ---------------------------------------------------------- catalog checks */
-// Classic Expansion adds the route bus (bus_blue) as the 41st ground model.
-check('ground catalog has 41 models', GROUND_TYPE_COUNT === 41, `got ${GROUND_TYPE_COUNT}`);
+// Classic Expansion adds the route bus (bus_blue); suv_black was removed
+// with its deleted asset, leaving 40 ground models.
+check('ground catalog has 40 models', GROUND_TYPE_COUNT === 40, `got ${GROUND_TYPE_COUNT}`);
 check('air catalog has 16 models', AIR_TYPE_COUNT === 16, `got ${AIR_TYPE_COUNT}`);
 
 let missingSprites = 0;

@@ -271,8 +271,12 @@ let perfSteps = 0;
   const recycledLate = tm.director.cleanupManager.stats.recycled - recycledAt30;
   // Congestion gate intentionally pauses insertion while roads are jammed,
   // so population oscillates around target rather than pinning exactly.
+  // Slack is +4 (was +2): with the wider spawn ring (2.2 screens), a freshly
+  // spawned car takes longer to drive out past the 3.0-screen cleanup ring,
+  // so refill can legitimately outpace recycles by a few within 30s while
+  // the population itself stays stable (checked above).
   check('J stationary: population stable (no runaway generation)', Math.abs(tm.vehicles.length - popAt30) <= 8 && tm.vehicles.length >= 12, `pop30=${popAt30} pop60=${tm.vehicles.length}`);
-  check('J stationary: late spawns only replace recycled', spawnedLate <= recycledLate + 2, `spawnedLate=${spawnedLate} recycledLate=${recycledLate}`);
+  check('J stationary: late spawns only replace recycled', spawnedLate <= recycledLate + 4, `spawnedLate=${spawnedLate} recycledLate=${recycledLate}`);
 }
 
 /* ---- K: recycling + reuse ---- */
